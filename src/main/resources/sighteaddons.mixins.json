@@ -3,10 +3,9 @@
 	"package": "sighteaddons.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"ChatComponentMixin",
 		"ConnectionMixin",
-		"EntityEventMixin",
-		"PlayerTabOverlayAccessor",
-		"SecretPickupMixin"
+		"PlayerTabOverlayAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

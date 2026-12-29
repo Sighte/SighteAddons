@@ -25,7 +25,7 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	implementation "net.fabricmc:fabric-language-kotlin:${project.flk_version}"
 
-	// BlackSkija: the renderer every screen and the HUD draw through. `implementation` puts it on the
+	// BlackSkija: the renderer the screen draws through. `implementation` puts it on the
 	// compile classpath (skija-shared and types arrive transitively); `include` nests the mod jar, so
 	// the two people running this still install exactly one file. Its own published jar already nests
 	// skija-shared and types, so this single coordinate is the whole runtime dependency.
@@ -66,14 +66,12 @@ jar {
 	// section 4 wants the licence included in the redistribution doing the carrying.
 	//
 	// BSD-3: Odin's rooms.json and the ported core-hash algorithm.
-	// MIT: the ported DungeonScore, from BlackAddons.
 	// Apache-2.0: Skija and types, nested inside the BlackSkija jar.
-	// OFL-1.1: JetBrains Mono Medium, bundled for the one weight BlackSkija does not ship.
+	// OFL-1.1: Inter, the typeface of the screen.
 	from("LICENSE") { rename { "${it}_sighteaddons" } }
 	from("LICENSE-Odin")
-	from("LICENSE-BlackAddons")
 	from("LICENSE-Skija")
-	from("LICENSE-JetBrainsMono")
+	from("LICENSE-Inter")
 }
 
 // Keeps the installable jar in the repo, so the checked-in build can never go stale relative to the

@@ -1,0 +1,205 @@
+package sighteaddons
+
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData
+
+/** One room of the run: who was in it for how long, and how it ended. */
+class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<Pos>) {
+    var info: RoomInfo? = null
+
+    /** Ticks per player, before and after the clear. */
+    val before = HashMap<String, Int>()
+    val after = HashMap<String, Int>()
+
+    var cleared = false
+
+    /** Already done when we got here - the entrance, for one. Nobody is paid for it. */
+    var preCleared = false
+
+    /** Green checkmark: cleared and every secret found. */
+    var allSecrets = false
+
+    /** The room's counter as the action bar last showed it. Party-wide. */
+    var secretsSeen = 0
+    var crypts = 0.0
+
+    val kind get() = info?.type ?: type.name
+    val label get() = info?.name ?: type.name.lowercase().replaceFirstChar(Char::uppercase)
+    val secrets get() = if (allSecrets) maxOf(secretsSeen, info?.secrets ?: 0) else secretsSeen
+
+    /** Where two rooms look alike to the database, the map tells a puzzle from an ordinary room. */
+    fun identify(candidates: List<RoomInfo>) {
+        if (info == null) info = candidates.singleOrNull() ?: candidates.firstOrNull { (it.type == "PUZZLE") == (type == RoomType.PUZZLE) }
+    }
+
+    fun present(player: String, ticks: Int) {
+        (if (cleared) after else before).merge(player, ticks, Int::plus)
+    }
+
+    fun toScore(): ClearScore.Room {
+        val all = HashMap(before)
+        after.forEach { (name, ticks) -> all.merge(name, ticks, Int::plus) }
+        return ClearScore.Room(
+            label = label,
+            worth = RoomWeights.of(info?.name, kind, cells.size),
+            cleared = cleared && !preCleared,
+            clearTicks = before,
+            allTicks = all,
+            secrets = if (preCleared && secretsSeen == 0) 0 else secrets,
+            maxSecrets = info?.secrets ?: 0,
+            crypts = crypts,
+            blood = type == RoomType.BLOOD,
+        )
+    }
+}
+
+/**
+ * The rooms of the current run, read off the dungeon map: their shape and checkmarks from its pixels,
+ * their names from the blocks of whatever chunks Hypixel streams.
+ *
+ * [sample] runs five times a second. Everything else here is event-driven.
+ */
+object RoomTracker {
+    /** Rooms sit on a fixed grid; their sample columns are in the even chunks of this range. */
+    private val CHUNKS = -12..-2
+    private val SECRETS = Regex("""(\d+)/(\d+) Secrets""")
+
+    /** Every cell of a room points at the same [TrackedRoom]; [list] holds each room once. */
+    private val byCell = HashMap<Pos, TrackedRoom>()
+    private val list = ArrayList<TrackedRoom>()
+
+    /** Cell to database entry, and the cells already looked up without a match. */
+    private val named = HashMap<Pos, List<RoomInfo>>()
+    private val unknown = HashSet<Pos>()
+    private val pendingChunks = ArrayDeque<Pos>()
+    private var cryptsSeen = 0
+
+    fun rooms(): List<TrackedRoom> = list
+
+    fun reset() {
+        byCell.clear()
+        list.clear()
+        named.clear()
+        unknown.clear()
+        pendingChunks.clear()
+        cryptsSeen = 0
+    }
+
+    // --- names -----------------------------------------------------------------------------------
+
+    /** Called for every chunk, including those that arrive before the run is recognised. */
+    fun onChunkLoad(chunkX: Int, chunkZ: Int) {
+        if (chunkX and 1 != 0 || chunkZ and 1 != 0 || chunkX !in CHUNKS || chunkZ !in CHUNKS) return
+        val cell = Pos(chunkX * 16 - 8, chunkZ * 16 - 8)
+        if (cell !in named && cell !in unknown && cell !in pendingChunks) pendingChunks.add(cell)
+    }
+
+    /** Identifies at most one room per call, so a burst of chunks never lands on a single tick. */
+    fun nameNext(level: Level) {
+        val cell = pendingChunks.removeFirstOrNull() ?: return
+        val column = RoomDatabase.columnAt(level, cell)
+        val found = RoomDatabase.lookup(column.hashCode())
+        if (found.isEmpty()) {
+            unknown.add(cell)
+            // All zeroes is an empty grid cell. Anything else is a room the database does not know.
+            if (RunLog.enabled && column.any { it != '0' }) {
+                RunLog.event("room_unknown", "cell" to "${cell.x},${cell.z}", "core" to column.hashCode())
+            }
+            return
+        }
+        named[cell] = found
+        byCell[cell]?.identify(found)
+    }
+
+    // --- presence and checkmarks -----------------------------------------------------------------
+
+    /** [ticks] is how much time this sample stands for. */
+    fun sample(map: MapItemSavedData, members: List<Member>, ticks: Int) {
+        for (member in members) {
+            val cell = member.cell ?: continue
+            val room = byCell[cell] ?: discover(map, cell) ?: continue
+            room.present(member.name, ticks)
+        }
+        for (room in list) {
+            if (!room.allSecrets) readCheckmark(map, room)
+        }
+    }
+
+    private fun readCheckmark(map: MapItemSavedData, room: TrackedRoom) {
+        val mark = DungeonMapReader.checkmarkColor(map, room.mapSegments, DungeonSession.mapRoomSize, room.type.color)
+        if (mark == DungeonMapReader.WHITE || mark == DungeonMapReader.GREEN) mark(room, mark == DungeonMapReader.GREEN)
+    }
+
+    internal fun mark(room: TrackedRoom, green: Boolean) {
+        if (!room.cleared) {
+            room.cleared = true
+            RunLog.event("cleared", "room" to room.label, "kind" to room.kind, "ticks" to RunLog.aliased(room.before))
+        }
+        if (green) room.allSecrets = true
+    }
+
+    /** Registers the room somebody just walked into, with all of its segments. */
+    private fun discover(map: MapItemSavedData, cell: Pos): TrackedRoom? {
+        val mapEntrance = DungeonSession.mapEntrance ?: return null
+        val physicalEntrance = DungeonSession.physicalEntrance ?: return null
+        val size = DungeonSession.mapRoomSize
+        val corner = DungeonGrid.physicalToMap(mapEntrance, size, physicalEntrance, cell)
+        val type = RoomType.fromColor(DungeonMapReader.colorAt(map, corner)) ?: return null
+        // Still grey: shape and type are not known yet. The next sample tries again.
+        if (type == RoomType.UNKNOWN) return null
+
+        val segments = if (type == RoomType.ROOM) DungeonMapReader.roomSegments(map, corner, size, type.color) else setOf(corner)
+        val cells = segments.mapTo(HashSet()) { DungeonGrid.mapToPhysicalRoom(mapEntrance, size, physicalEntrance, it) }
+        val room = TrackedRoom(type, segments, cells)
+        for (each in cells) named[each]?.let(room::identify)
+        val mark = DungeonMapReader.checkmarkColor(map, segments, size, type.color)
+        if (mark == DungeonMapReader.WHITE || mark == DungeonMapReader.GREEN) {
+            room.preCleared = true
+            room.cleared = true
+            room.allSecrets = mark == DungeonMapReader.GREEN
+        }
+        add(room)
+        RunLog.event("room", "room" to room.label, "kind" to room.kind, "segments" to cells.size, "preCleared" to room.preCleared)
+        return room
+    }
+
+    internal fun add(room: TrackedRoom) {
+        for (cell in room.cells) byCell[cell] = room
+        list.add(room)
+    }
+
+    // --- secrets and crypts ----------------------------------------------------------------------
+
+    /** `3/7 Secrets` in the action bar: the room the local player stands in. */
+    fun onActionBar(text: String, cell: Pos) {
+        if (!text.contains("Secrets")) return
+        val (found, max) = parseSecrets(text) ?: return
+        val room = byCell[cell] ?: return
+        // The bar trails a room change by a moment. Its maximum says which room it is talking about.
+        if (room.info?.secrets != max || found <= room.secretsSeen) return
+        room.secretsSeen = found
+        RunLog.event("secret", "room" to room.label, "found" to found, "max" to max)
+    }
+
+    internal fun parseSecrets(text: String): Pair<Int, Int>? {
+        val match = SECRETS.find(text.replace(FORMATTING, "")) ?: return null
+        return (match.groupValues[1].toIntOrNull() ?: return null) to (match.groupValues[2].toIntOrNull() ?: return null)
+    }
+
+    private val FORMATTING = Regex("§.")
+
+    /**
+     * The tab list's crypt count for the run. A rise is put in the rooms somebody is standing in that
+     * still have crypts left, or failing that in any occupied room. Only the run's first five count.
+     */
+    fun onCrypts(count: Int?, members: List<Member>) {
+        if (count == null || count == cryptsSeen) return
+        val fresh = count.coerceAtMost(ClearScore.CRYPT_CAP) - cryptsSeen.coerceAtMost(ClearScore.CRYPT_CAP)
+        cryptsSeen = count
+        if (fresh <= 0) return
+        val occupied = members.mapNotNull { byCell[it.cell] }.distinct()
+        val open = occupied.filter { (it.info?.crypts ?: 0) > it.crypts }.ifEmpty { occupied }
+        for (room in open) room.crypts += fresh.toDouble() / open.size
+        RunLog.event("crypt", "new" to fresh, "rooms" to open.joinToString { it.label })
+    }
+}

@@ -62,21 +62,4 @@ object DungeonGrid {
             (mapY - mapEntrance.z) / step * ROOM_SIZE + physicalEntrance.z,
         )
     }
-
-    /** Ticks as `m:ss.t`. One tick is 50 ms, so tenths are exact. */
-    fun formatTicks(ticks: Int): String {
-        val seconds = ticks / 20
-        return "%d:%02d.%d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60, (ticks / 2) % 10)
-    }
-
-    /**
-     * Splits [points] over the players in [ticksInRoom], proportional to time spent there.
-     * Players below [minTicks] only walked through and get nothing.
-     */
-    fun splitPoints(ticksInRoom: Map<String, Int>, points: Double, minTicks: Int): Map<String, Double> {
-        val eligible = ticksInRoom.filterValues { it >= minTicks }
-        val total = eligible.values.sum()
-        if (total == 0) return emptyMap()
-        return eligible.mapValues { (_, ticks) -> points * ticks / total }
-    }
 }

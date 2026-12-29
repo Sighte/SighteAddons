@@ -254,11 +254,11 @@ class UiMotionTest {
     }
 
     /**
-     * The property that makes it safe for both the HUD element and an open screen to drive the clock.
+     * The property that makes it safe for more than one caller to drive the clock.
      *
      * If [Clock.frame] accumulated per-frame deltas instead of deriving from the wall clock, two
      * callers in one frame would advance time twice — and the bug would present as "animations are
-     * subtly too fast whenever the settings screen is open", which nobody would trace back to here.
+     * subtly too fast whenever the screen is open", which nobody would trace back to here.
      */
     @Test
     fun `driving the clock twice in one frame advances it once`() {

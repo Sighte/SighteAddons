@@ -29,23 +29,4 @@ class DungeonGridTest {
         assertEquals(24.0, x)
         assertEquals(-8.0, z)
     }
-
-    @Test
-    fun `ticks format as minutes seconds tenths`() {
-        assertEquals("0:00.0", DungeonGrid.formatTicks(0))
-        assertEquals("0:01.2", DungeonGrid.formatTicks(25)) // 1.25 s
-        assertEquals("1:00.0", DungeonGrid.formatTicks(20 * 60))
-        assertEquals("3:12.5", DungeonGrid.formatTicks(20 * 192 + 10))
-    }
-
-    @Test
-    fun `points split by time and ignore pass through`() {
-        val split = DungeonGrid.splitPoints(mapOf("A" to 300, "B" to 100, "C" to 5), 1.0, 20)
-        assertEquals(setOf("A", "B"), split.keys)
-        assertEquals(0.75, split["A"]!!, 1e-9)
-        assertEquals(0.25, split["B"]!!, 1e-9)
-
-        // Nobody stayed long enough: no points handed out at all.
-        assertEquals(emptyMap<String, Double>(), DungeonGrid.splitPoints(mapOf("A" to 5), 1.0, 20))
-    }
 }

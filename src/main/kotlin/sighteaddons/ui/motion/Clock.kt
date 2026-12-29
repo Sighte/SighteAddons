@@ -10,16 +10,13 @@ package sighteaddons.ui.motion
  * 2. **Cost.** `nanoTime` is a syscall on some platforms. One per frame, not one per property.
  *
  * Time is real elapsed milliseconds, never ticks — that is what makes an animation look identical at
- * 60, 144 and 240 fps. The mod's only existing animation, `ClearPopup`, already reasoned its way to
- * wall-clock time for the same reason.
+ * 60, 144 and 240 fps.
  *
  * ### Why it derives rather than accumulates
  *
  * [nowMs] is computed from the wall clock minus however long the game has been paused, rather than by
  * adding up per-frame deltas. That makes [frame] **idempotent within a frame**, which matters because
- * there is more than one thing that could reasonably drive it — the HUD element runs every frame, and
- * so does an open screen. Accumulating deltas would double the rate whenever both ran, and the bug
- * would look like "animations are subtly too fast on the settings screen".
+ * more than one caller may drive it. Accumulating deltas would double the rate whenever two did.
  *
  * A lag spike therefore advances time honestly: an animation that was running during a two-second
  * freeze is finished when the frame finally lands, which is where it should be.

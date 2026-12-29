@@ -1,9 +1,6 @@
 # Every jar published on a GitHub release goes to Modrinth as the same version, automatically.
 #
-# A habit would drift: the players who install this mod are the ones whose runs have to match what the
-# receiver expects, and the report schema and upload URL are compiled into the jar. A build that sits
-# on GitHub while Modrinth serves the previous one is a build whose uploads get rejected. So the rule
-# is a trigger rather than a line in CLAUDE.md.
+# A trigger rather than a habit, so GitHub and Modrinth never serve different builds.
 #
 # `workflow_dispatch` takes a tag, which is how an already-published release gets uploaded — v0.9.0
 # existed before this workflow did — and how a failed run is retried without touching the release.

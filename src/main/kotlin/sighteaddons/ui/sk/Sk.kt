@@ -5,40 +5,11 @@ import org.blackaddons.blackskija.api.Skija
 import java.awt.Color
 
 /**
- * The primitive layer: the only thing components draw shapes and text through.
+ * Shapes and text on BlackSkija, with colours as packed ARGB ints.
  *
- * It replaces `ui/render/Surface` and the sprite sheet under it, and the reason is that almost
- * everything that layer did was a workaround for something the GPU does for free. A rounded card was
- * seven draws (four corner blits from a generated atlas plus three fills); here it is one. A hairline
- * needed the pose snapped to the device grid so a one-pixel edge did not land between two physical
- * pixels; here the edge is anti-aliased and lands where it was asked to. A soft shadow was nine blits
- * of a pre-blurred sprite; here it is a real Gaussian. None of that was bad code — it was the best
- * available answer to `fill()` being the only tool. The tool changed.
- *
- * ### Two rules, and both of them bite silently
- *
- * 1. **Everything here is render-thread only, drawing *and* measuring.** BlackSkija enforces it with
- *    a throw at the call site rather than letting a worker thread corrupt a later frame, so a
- *    violation is loud — but it is loud at runtime, not at compile time.
- * 2. **Nothing here may be called outside a draw pass.** Not because of threading, but because the
- *    Skija native is downloaded *asynchronously at startup* and the classes behind these calls are
- *    only safe once it has landed. A draw queued early is harmless — the compositor discards it —
- *    but a *measurement* forces the native path, and a class whose initialisation failed stays
- *    failed for the life of the process. [SkScreen] is what guarantees the timing: it only ever
- *    calls its subclass back from inside the compositor, which does not run until the native is
- *    ready. So layout that needs a width belongs inside the draw pass, never in a constructor, a
- *    click handler or a tick.
- *
- * Rule 2 is why layout maths in this package keeps taking its widths as lambdas, the way
- * [sighteaddons.ui.screens.RecordColumns] already does. That is not indirection for its own sake; it
- * is the only shape that stays testable, because no unit test can call anything in this file.
- *
- * ### Colours stay ARGB ints
- *
- * BlackSkija speaks [java.awt.Color] and the rest of this mod speaks packed ARGB ints, and the ints
- * win: `Contrast`, the theme tokens, the config keys and every existing test are written in them. So
- * the conversion lives here and nowhere else, behind a small cache, because the set of colours a
- * frame uses is a couple of dozen tokens rather than an open set.
+ * Render thread only, and only from inside a draw pass: Skija's native library is downloaded at start-up,
+ * and measuring text before it is there breaks it for the rest of the session. [SkScreen] calls back
+ * from inside that pass and nowhere else, so layout that needs a width belongs in `content()`.
  */
 internal object Sk {
 
@@ -70,7 +41,7 @@ internal object Sk {
     fun fill(x: Float, y: Float, w: Float, h: Float, argb: Int, radius: Float = 0f) {
         if (w <= 0f || h <= 0f) return
         val c = color(argb)
-        // The Float overloads, deliberately: the `Number` ones box every coordinate, and a HUD frame
+        // The Float overloads, deliberately: the `Number` ones box every coordinate, and a frame
         // goes through here a few dozen times.
         if (radius <= 0f) Skija.rect(x, y, w, h, c) else Skija.rect(x, y, w, h, c, cap(radius, w, h))
     }
@@ -119,24 +90,11 @@ internal object Sk {
         )
     }
 
-    /** A round-capped line. Used for rules and for the sparkline. */
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float, argb: Int, thickness: Float = 1f) =
-        Skija.line(x1, y1, x2, y2, thickness, color(argb))
-
-    fun circle(cx: Float, cy: Float, radius: Float, argb: Int) {
-        if (radius <= 0f) return
-        Skija.circle(cx, cy, radius, color(argb))
-    }
-
-    /** "As round as this box allows" — a pill, whatever its height. */
-    fun pill(x: Float, y: Float, w: Float, h: Float, argb: Int) = fill(x, y, w, h, argb, h / 2f)
-
     /**
      * Clamps a corner radius so it can never exceed half the shorter side.
      *
      * Skija will happily draw a radius larger than the box, and the result is not a lozenge but a
-     * shape whose opposite corners have eaten each other. Carried over from `Surface.resolveRadius`,
-     * minus the snap to the sprite sheet's available radii, which no longer exist.
+     * shape whose opposite corners have eaten each other.
      */
     private fun cap(radius: Float, w: Float, h: Float): Float = radius.coerceAtMost(minOf(w, h) / 2f)
 
@@ -159,8 +117,6 @@ internal object Sk {
 
     fun unclip() = Skija.popScissor()
 
-    fun translate(dx: Float, dy: Float) = Skija.translate(dx, dy)
-
     fun scale(factor: Float) = Skija.scale(factor, factor)
 
     // --- Text -----------------------------------------------------------------------------------
@@ -168,28 +124,13 @@ internal object Sk {
     /**
      * Draws [text] with its left edge at [x] and the **top of its line box** at [y].
      *
-     * Top rather than baseline, and this is BlackSkija's convention rather than a choice made here: a
-     * line drawn at [y] occupies `y` through `y + `[lineHeight]. It happens to be the same convention
-     * the vanilla font helper used, which is what makes the call sites migrate almost unchanged — but
-     * only *almost*, because the height of a line is now `ascent + descent` at the real font rather
-     * than a fixed nine pixels. Anything that centred text by hand-subtracting 4 has to ask
-     * [centreY] instead.
-     *
-     * [family] defaults to regular; [Type] says when a heavier one is warranted.
+     * Top rather than baseline is BlackSkija's convention: the line occupies `y` to `y + `[lineHeight].
      */
     fun text(text: String, x: Float, y: Float, size: Float, argb: Int, family: String = Type.REGULAR) {
         if (text.isEmpty()) return
         Type.ensure()
         Skija.text(text, x, y, size, color(argb), family)
     }
-
-    /** [text] with its right edge at [x]. */
-    fun textRight(text: String, x: Float, y: Float, size: Float, argb: Int, family: String = Type.REGULAR) =
-        text(text, x - width(text, size, family), y, size, argb, family)
-
-    /** [text] centred horizontally on [cx]. */
-    fun textCenter(text: String, cx: Float, y: Float, size: Float, argb: Int, family: String = Type.REGULAR) =
-        text(text, cx - width(text, size, family) / 2f, y, size, argb, family)
 
     /**
      * How wide [text] will be drawn at [size].
@@ -218,12 +159,6 @@ internal object Sk {
         return m[0] + m[1]
     }
 
-    /** Distance from the top of the line box down to the baseline, for aligning against other art. */
-    fun ascent(size: Float, family: String = Type.REGULAR): Float {
-        Type.ensure()
-        return Skija.textMetrics(size, family)[0]
-    }
-
     /**
      * The [text] y that centres one line vertically in a box of [height] starting at [top].
      *
@@ -236,10 +171,6 @@ internal object Sk {
 
     /**
      * Truncates [text] to fit [room] pixels at [size], ending in an ellipsis when it had to cut.
-     *
-     * Replaces `Font.plainSubstrByWidth`, which could binary-search a bitmap font's integer widths. A
-     * proportional font needs the same search done against real measurements, and it is done here
-     * once rather than at each of the call sites that used to ask the font directly.
      */
     fun fit(text: String, room: Float, size: Float, family: String = Type.REGULAR): String {
         if (room <= 0f) return ""

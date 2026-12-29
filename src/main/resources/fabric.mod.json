@@ -3,7 +3,7 @@
 	"id": "sighteaddons",
 	"version": "${version}",
 	"name": "Sighte Addons",
-	"description": "Tracks per-player contribution in Hypixel SkyBlock Catacombs runs by attributing room clears to the party members who were actually in the room.",
+	"description": "One clear score per player for every Hypixel SkyBlock Catacombs run.",
 	"authors": [
 		"Sighte"
 	],

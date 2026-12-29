@@ -14,8 +14,7 @@ data class RoomInfo(
 )
 
 /**
- * Identifies a dungeon room by name, which is what makes cross-run personal bests possible:
- * rooms sit at different grid positions in every run, so the position cannot be the key.
+ * Identifies a dungeon room by name, wherever in the grid it sits this run.
  *
  * The identity is a "core" hash of the block column through the centre of a room segment.
  * The algorithm and the bundled `rooms.json` are ported from Odin, so the hashes match its
@@ -31,29 +30,16 @@ object RoomDatabase {
     private const val TOP_Y = 140
     private const val BOTTOM_Y = 12
 
-    private val byCore: Map<Int, RoomInfo> by lazy { load() }
+    private val byCore: Map<Int, List<RoomInfo>> by lazy { load() }
 
     /** Several cores share one room, so this collapses them back to one entry per name. */
-    private val byName: Map<String, RoomInfo> by lazy { byCore.values.associateBy { it.name } }
+    private val byName: Map<String, RoomInfo> by lazy { byCore.values.flatten().associateBy { it.name } }
 
     val size get() = byCore.size
 
-    /**
-     * How many distinct rooms the database holds, which is **not** [size].
-     *
-     * [size] counts cores, and a room has one per shape variant it can appear in — the bundled file has
-     * several thousand cores for a few hundred rooms. Both numbers belong on the debug tab, and the
-     * stats overview needs this one: "47 of 4192 rooms recorded" would read as a history covering
-     * nothing at all when it covers a fifth of the dungeon.
-     */
-    val roomCount get() = byName.size
+    /** The rooms with this core. Almost always one; Ice Fill and Withermancer share one. */
+    fun lookup(core: Int): List<RoomInfo> = byCore[core].orEmpty()
 
-    fun lookup(core: Int): RoomInfo? = byCore[core]
-
-    /**
-     * The room behind a name. Cores are per grid cell and the history only stores names, so this is
-     * what lets the records table group rooms by type without widening the history format.
-     */
     fun infoByName(name: String): RoomInfo? = byName[name]
 
     /**
@@ -100,13 +86,13 @@ object RoomDatabase {
         return builder.toString()
     }
 
-    private fun load(): Map<Int, RoomInfo> {
+    private fun load(): Map<Int, List<RoomInfo>> {
         val stream = RoomDatabase::class.java.getResourceAsStream("/assets/sighteaddons/rooms.json")
         if (stream == null) {
-            SighteAddons.LOGGER.error("rooms.json missing — room names and personal bests are disabled")
+            SighteAddons.LOGGER.error("rooms.json missing — rooms will have no names")
             return emptyMap()
         }
-        val result = HashMap<Int, RoomInfo>()
+        val result = HashMap<Int, MutableList<RoomInfo>>()
         stream.reader().use { reader ->
             for (element in JsonParser.parseReader(reader).asJsonArray) {
                 val obj = element.asJsonObject
@@ -117,7 +103,7 @@ object RoomDatabase {
                     secrets = obj["secrets"]?.asInt ?: 0,
                     crypts = obj["crypts"]?.asInt ?: 0,
                 )
-                for (core in obj["cores"].asJsonArray) result[core.asInt] = info
+                for (core in obj["cores"].asJsonArray) result.getOrPut(core.asInt) { ArrayList(1) }.add(info)
             }
         }
         SighteAddons.LOGGER.info("Loaded {} room cores", result.size)
