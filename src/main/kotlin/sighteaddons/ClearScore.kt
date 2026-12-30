@@ -57,7 +57,7 @@ object ClearScore {
         val bloodSeconds: Double?,
         /** `Secrets Found` from the tab list, the whole party's. */
         val floorSecrets: Int?,
-        /** Real counts, from other mods or the lookup. */
+        /** Real counts, which other mods looked up. */
         val knownSecrets: Map<String, Int>,
         /** Joined late: a camp may have been over before anybody looked. */
         val late: Boolean = false,
@@ -171,7 +171,9 @@ object ClearScore {
     }
 
     /**
-     * Secrets per player. Known counts stand as they are; whatever is left of the floor's total is shared
+     * Secrets per player. Known counts stand as they are; a single player without one gets the
+     * rest, which is how it is for the local player with Odin. That rest is only as good as the others' counts,
+     * which may trail, so it is not called exact. Otherwise whatever is left of the floor's total is shared
      * among the others by the secrets of the rooms they were in, so the estimates add up to what the
      * party really found.
      *

@@ -21,6 +21,10 @@ class.
 
 - Pick a player, and the map shows what they got in each room and how long they were in it.
 - Point at a room to see who was there, before and after the clear, and what it paid them.
+- Every room shows its secret counter as it stood at that moment, like `3/7`, and it counts up as the run
+  plays. Hypixel shows that counter only to those in the room, so it is what you saw, plus a full count
+  at the green checkmark. With NoammAddons installed the mod also reads the counters off its map, which
+  NoammAddons shares between its users in a party. `?/7` is a room nobody's counter was seen for.
 - Drag the timeline or press play to watch the run again. Red is the blood camp, crosses are deaths.
 - Arrow keys: up and down for the players, left and right for the runs. Space plays, Tab changes the page.
 
@@ -72,22 +76,20 @@ it only types the command, sending it is up to you.
 
 If somebody else camps, they get those points on top of their rooms and the Mage is scored as a clearer.
 
-**Secrets per player** are never sent by Hypixel. In this order, the mod uses: the lookup below; what
-NoammAddons, Stella, BetterMap, Odin, Skyblocker, Devonian or Frost print into your chat; and otherwise
-an estimate from who was in which room, marked `~`, which adds up to the party's real total.
+**Secrets per player** are never sent by Hypixel. Odin (Secrets Counter), NoammAddons (clear info of its
+dungeon map), Stella, Devonian, Frost, BetterMap and Skyblocker look them up and print them into your
+chat after a run. This mod reads those lines and holds its summary back for them, 12 seconds at most.
+Odin leaves you out, so you get what is left of the party's total, marked `~`. Without such a mod the
+counts are an estimate from who was in which room, marked `~`, which adds up to the party's real total.
 
 ## What leaves your machine
 
-No run, no route, no score and no log is ever uploaded. There is one request, and a switch for it:
-
-- **Secret lookup** (on by default) asks this project's API proxy for the lifetime secret total of each
-  party member, before and after the run. It sends their UUIDs and nothing else. If the proxy does not
-  answer, the estimate is used.
-
-On the first launch BlackSkija downloads its native renderer.
+Nothing. This mod asks no API and uploads no run, route, score or log. On the first launch BlackSkija
+downloads its native renderer.
 
 **The debug file** is off by default. Switched on, each run is written to
-`config/sighteaddons/debug/run-<date>-<floor>.jsonl`, with players as `P1` to `P5`. Sharing it is up to
+`config/sighteaddons/debug/run-<date>-<floor>.jsonl`, with players as `P1` to `P5`. It also keeps
+the lines about secrets that other mods print, with the party's names replaced. Sharing it is up to
 you.
 
 ## Performance

@@ -15,7 +15,7 @@ class RunRecordTest {
         startedAt = startedAt, floor = "M7", finished = true, late = false, ticks = 5000, self = "Arc",
         players = listOf(ClearScore.Player("Mag", "Mage", 1), ClearScore.Player("Arc", "Archer")),
         rooms = listOf(
-            RunRecord.Room("NORMAL", listOf(Pos(-200, -200), Pos(-168, -200)), 300, ClearScore.Room("Melon", 1.5, true, mapOf("Arc" to 200), mapOf("Arc" to 260), 2, 7, mapOf("Arc" to 1.0))),
+            RunRecord.Room("NORMAL", listOf(Pos(-200, -200), Pos(-168, -200)), 300, ClearScore.Room("Melon", 1.5, true, mapOf("Arc" to 200), mapOf("Arc" to 260), 2, 7, mapOf("Arc" to 1.0)), secretsAt = listOf(RunRecord.Count(40, 0), RunRecord.Count(120, 1), RunRecord.Count(200, 2))),
             RunRecord.Room("BLOOD", listOf(Pos(-40, -40)), null, ClearScore.Room("Blood", 0.0, true, mapOf("Mag" to 800), blood = true), preCleared = true),
         ),
         bloodSeconds = 50.0, bloodOpenAt = 260, bloodDoneAt = 1260, floorSecrets = 8, knownSecrets = mapOf("Arc" to 8),
@@ -33,6 +33,20 @@ class RunRecordTest {
         assertEquals(1260, read.clearTicks)
         assertNull(read.rooms[1].clearedAt)
         assertTrue(read.rooms[1].preCleared)
+    }
+
+    @Test
+    fun `a room's counter is known for every moment of the run`() {
+        val room = RunStore.decode(RunStore.encode(run())).rooms[0]
+        assertNull(room.secretsBy(39))
+        assertEquals(listOf(0, 0, 1, 2), listOf(40, 119, 120, 5000).map { room.secretsBy(it)!!.found })
+    }
+
+    @Test
+    fun `runs from before the counters were kept can still be read`() {
+        val json = run().toJson()
+        json.getAsJsonArray("rooms").forEach { it.asJsonObject.remove("secretsAt") }
+        assertTrue(RunRecord.fromJson(json).rooms[0].secretsAt.isEmpty())
     }
 
     @Test

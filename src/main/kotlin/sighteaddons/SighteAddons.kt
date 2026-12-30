@@ -75,14 +75,14 @@ class SighteAddons : ClientModInitializer {
         val first = !DungeonSession.calibrated
         if (!DungeonSession.calibrate(client, map)) return
         if (first) {
-            RunLog.event("run", "floor" to DungeonSession.floor, "mod" to version())
+            RunLog.event("run", "floor" to DungeonSession.floor, "mod" to version(), "otherMods" to OtherMods.installed.joinToString())
             PartyTracker.readTab(client)
         }
         judgeStart()
-        if (ticks % 20 == 0) SecretApi.begin(ids())
         val placed = PartyTracker.locate(client, map, DungeonSession.runTicks)
         RoomTracker.sample(map, placed, SAMPLE_TICKS)
         RoomTracker.onCrypts(PartyTracker.crypts, placed)
+        if (ticks % 20 == 0 && Config.otherMods) RoomTracker.onSynced(NoammMap.roomSecrets())
     }
 
     /** Whether the run was already going, by the first totals the tab list shows. */
@@ -97,8 +97,6 @@ class SighteAddons : ClientModInitializer {
         RunLog.event("start", "late" to DungeonSession.late, "secrets" to secrets, "crypts" to crypts)
     }
 
-    private fun ids() = PartyTracker.members().mapNotNull { m -> m.uuid?.let { m.name to it } }.toMap()
-
     private fun onActionBar(text: String) {
         if (!DungeonSession.calibrated || ended) return
         val player = Minecraft.getInstance().player ?: return
@@ -106,8 +104,8 @@ class SighteAddons : ClientModInitializer {
     }
 
     private fun onChat(text: String) {
+        RunSummary.onOtherMod(text)
         if (DungeonSession.floor == null) return
-        onLocalChat(text)
         fun name(player: String) = if (player == ChatEvents.SELF) PartyTracker.self.orEmpty() else player
         if (ChatEvents.isWatcher(text)) BloodCamp.said(text.trim(), ServerTicks.count)
         when (val event = ChatEvents.parse(text)) {
@@ -118,7 +116,6 @@ class SighteAddons : ClientModInitializer {
             ChatEvents.Event.BloodDone -> BloodCamp.done(ServerTicks.count, System.currentTimeMillis())
             ChatEvents.Event.RunEnd -> if (!ended && DungeonSession.calibrated) {
                 ended = true
-                SecretApi.end(ids())
                 RunSummary.begin()
             }
         }
@@ -135,9 +132,7 @@ class SighteAddons : ClientModInitializer {
         PartyTracker.reset()
         RoomTracker.reset()
         BloodCamp.reset()
-        SecretApi.reset()
-        OtherMods.reset()
-        RunSummary.reset()
+        RunSummary.left()
     }
 
     /** `/sa score`: the standings as they are right now. */
@@ -173,10 +168,8 @@ class SighteAddons : ClientModInitializer {
         fun version(): String = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(ID)
             .map { it.metadata.version.friendlyString }.orElse("?")
 
-        /** Chat that never came from the server, from `ChatComponentMixin`; and, via GAME, some that did. */
+        /** Chat that never came from the server, from `ChatComponentMixin`. */
         @JvmStatic
-        fun onLocalChat(text: String) {
-            if (Config.otherMods && RunSummary.running) OtherMods.onLine(text)
-        }
+        fun onLocalChat(text: String) = RunSummary.onOtherMod(text, local = true)
     }
 }

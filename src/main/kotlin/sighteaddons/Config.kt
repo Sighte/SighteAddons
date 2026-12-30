@@ -22,9 +22,6 @@ object Config {
     /** Read per-player secret counts that other installed mods print into the chat. */
     var otherMods = true
 
-    /** Ask the secret proxy for exact per-player counts. The one thing here that uses the network. */
-    var secretLookup = true
-
     /** Write one log file per run, for sharing by hand. Never uploaded. */
     var debugFile = false
 
@@ -39,7 +36,6 @@ object Config {
                 obj[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: fallback
             summary = bool("summary", summary)
             otherMods = bool("otherMods", otherMods)
-            secretLookup = bool("secretLookup", secretLookup)
             debugFile = bool("debugFile", debugFile)
             reduceMotion = bool("reduceMotion", reduceMotion)
         } catch (e: Exception) {
@@ -51,7 +47,6 @@ object Config {
         val obj = JsonObject()
         obj.addProperty("summary", summary)
         obj.addProperty("otherMods", otherMods)
-        obj.addProperty("secretLookup", secretLookup)
         obj.addProperty("debugFile", debugFile)
         obj.addProperty("reduceMotion", reduceMotion)
         try {

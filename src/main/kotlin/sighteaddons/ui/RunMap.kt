@@ -73,7 +73,10 @@ internal class RunMap(val run: RunRecord) {
         Sk.clip(squareX, squareY, square, square)
         routes(at, player)
         Sk.unclip()
-        for (room in run.rooms) label(room, at, player)
+        for (room in run.rooms) {
+            label(room, at, player)
+            secrets(room, at, player)
+        }
         for (other in run.players) if (player == null || player.name != other.name) dot(other, at, if (player == null) 1f else 0.35f)
         run.players.firstOrNull { it.name == player?.name }?.let { dot(it, at, 1f) }
     }
@@ -141,6 +144,35 @@ internal class RunMap(val run: RunRecord) {
             Sk.fill(from, y + 2f, part - 0.8f, 3f, colour(each.name))
             from += part
         }
+    }
+
+    /**
+     * The room's counter as it stood at that moment, in its last cell: bright while somebody is in there, gold
+     * for a moment after each find. `?` is a room whose counter nobody had seen yet.
+     */
+    private fun secrets(room: RunRecord.Room, at: Float, player: ClearScore.Row?) {
+        val max = room.score.maxSecrets
+        if (max == 0) return
+        val here = run.players.any { (player == null || it.name == player.name) && inside(room, it.name, at) }
+        val seen = room.secretsBy(at.toInt())
+        // Older runs only know how it ended.
+        val found = seen?.found ?: room.score.secrets.takeIf { room.secretsAt.isEmpty() && it > 0 && at >= run.clearTicks }
+        if (found == null && !here && room.clearedAt?.let { it <= at } != true) return
+        val fresh = seen != null && seen.found > 0 && at - seen.at < FLASH
+        val text = "${found ?: "?"}/$max"
+        val size = if (here) 11f else 9f
+        val cell = room.cells.maxWith(compareBy({ it.z }, { it.x }))
+        val right = cellX(cell) + pitch - GAP - 4f
+        val bottom = cellY(cell) + pitch - GAP - 3f
+        val w = Sk.width(text, size, Type.CONDENSED)
+        Sk.fill(right - w - 3f, bottom - size - 1f, w + 5f, size + 2.5f, Look.alpha(if (here) Look.GROUND else colour(room, at, player), 0.8f), 3f)
+        Sk.text(text, right - w, bottom - size, size, if (fresh || found == max) SECRET else if (here) Look.TEXT else Look.SOFT, Type.CONDENSED)
+    }
+
+    private fun inside(room: RunRecord.Room, player: String, at: Float): Boolean {
+        val (x, z) = run.tracks[player]?.at(at) ?: return false
+        val cell = DungeonGrid.physicalRoomPos(x.toDouble(), z.toDouble())
+        return cell in room.cells
     }
 
     private val wrapped = HashMap<Pair<String, Float>, List<String>>()
@@ -231,6 +263,10 @@ internal class RunMap(val run: RunRecord) {
 
     private companion object {
         const val GAP = 1.6f
+
+        /** Ticks a new secret stands out for. */
+        const val FLASH = 40
+        val SECRET = 0xFFFFD166.toInt()
 
         /** Players walk the same corridors; a hair of offset keeps five routes apart. */
         const val LANE = 1.1f

@@ -45,6 +45,37 @@ class RunTest {
     }
 
     @Test
+    fun `a counter is kept from its zero on, and other mods can only add to it`() {
+        val room = room("Mines", Pos(-40, -40))
+        RoomTracker.onActionBar("0/10 Secrets", Pos(-40, -40))
+        RoomTracker.onActionBar("0/10 Secrets", Pos(-40, -40))
+        RoomTracker.onActionBar("2/10 Secrets", Pos(-40, -40))
+        RoomTracker.onSynced(mapOf("Mines" to 0))
+        RoomTracker.onSynced(mapOf("Mines" to 1, "Elsewhere" to 3))
+        RoomTracker.onSynced(mapOf("Mines" to 5))
+        RoomTracker.onSynced(mapOf("Mines" to 11))
+        assertEquals(listOf(0, 2, 5), room.secretsAt.map { it.found })
+        assertEquals(5, room.toScore().secrets)
+    }
+
+    @Test
+    fun `a room that gets its name after it was finished still knows its count`() {
+        val room = TrackedRoom(RoomType.ROOM, setOf(Pos(1, 1)), setOf(Pos(-40, -40)))
+        RoomTracker.mark(room, green = true)
+        assertTrue(room.secretsAt.isEmpty())
+        room.identify(listOf(RoomDatabase.infoByName("Mines")!!))
+        assertEquals(listOf(10), room.secretsAt.map { it.found })
+    }
+
+    @Test
+    fun `secrets of a room that was green before anybody came are nobody's`() {
+        val room = TrackedRoom(RoomType.ROOM, setOf(Pos(1, 1)), setOf(Pos(-40, -40))).also { it.info = RoomDatabase.infoByName("Mines") }
+        RoomTracker.admit(room, done = true, green = true)
+        assertEquals(0, room.toScore().secrets)
+        assertEquals(10, room.secretsAt.last().found)
+    }
+
+    @Test
     fun `time after the clear is kept apart`() {
         val room = room("Mines", Pos(-40, -40))
         room.present("A", 100)
@@ -58,6 +89,7 @@ class RunTest {
         assertEquals(4, scored.secrets)
         RoomTracker.mark(room, green = true)
         assertEquals(10, room.toScore().secrets)
+        assertEquals(listOf(4, 10), room.secretsAt.map { it.found })
     }
 
     @Test
@@ -81,28 +113,12 @@ class RunTest {
     }
 
     @Test
-    fun `a lookup that cannot be true is not believed`() {
-        assertEquals(mapOf("A" to 10), SecretApi.plausible(mapOf("A" to 10, "B" to 0), 30, 5))
-        assertEquals(emptyMap<String, Int>(), SecretApi.plausible(mapOf("A" to 25, "B" to 10), 30, 5))
-        assertEquals(emptyMap<String, Int>(), SecretApi.plausible(mapOf("A" to 5, "B" to 4), 30, 2))
-        assertEquals(mapOf("A" to 15, "B" to 14), SecretApi.plausible(mapOf("A" to 15, "B" to 14), 30, 2))
-    }
-
-    @Test
     fun `after joining late only the door starts the camp`() {
         DungeonSession.late = true
         BloodCamp.open(100, 0, greeting = true)
         assertFalse(BloodCamp.opened)
         BloodCamp.open(100, 0)
         assertTrue(BloodCamp.opened)
-    }
-
-    @Test
-    fun `a lookup is after minus before`() {
-        assertEquals(1234, SecretApi.parse("""{"secrets":1234}"""))
-        assertNull(SecretApi.parse("<html>"))
-        assertNull(SecretApi.parse("""{"secrets":null}"""))
-        assertEquals(mapOf("A" to 14), SecretApi.delta(mapOf("A" to 100, "B" to 9), mapOf("A" to 114, "B" to 3, "C" to 7)))
     }
 
     private fun row(cls: String, score: Double?, camper: Boolean = false, blood: Double? = null, rooms: Int = 2) = ClearScore.Row(

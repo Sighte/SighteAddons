@@ -4,11 +4,9 @@ import net.minecraft.client.Minecraft
 import net.minecraft.world.level.saveddata.maps.MapDecorationTypes
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData
 import sighteaddons.mixin.PlayerTabOverlayAccessor
-import java.util.UUID
 
 /** One party member over the whole run. [dungeonClass] survives a death, which hides it in the tab list. */
 class Member(val name: String) {
-    var uuid: UUID? = null
     var dungeonClass = ""
     var alive = true
     var deaths = 0
@@ -108,7 +106,6 @@ object PartyTracker {
         val online = client.connection?.onlinePlayers ?: return
         val rows = online.sortedWith(PlayerTabOverlayAccessor.getOrdering()).map { it.tabListDisplayName?.string?.trim() }
         readRows(rows, DungeonSession.runTicks)
-        for (info in online) byName[info.profile.name]?.uuid = info.profile.id
     }
 
     /** The party sits in rows 1, 5, 9, 13 and 17 of the sorted list. */

@@ -19,11 +19,40 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
     /** Already done when we got here - the entrance, for one. Nobody is paid for it. */
     var preCleared = false
 
+    /** Its secrets were gone by then as well, so they are nobody's either. */
+    var foundBefore = false
+
     /** Green checkmark: cleared and every secret found. */
     var allSecrets = false
+        private set
 
     /** The room's counter as the action bar last showed it. Party-wide. */
     var secretsSeen = 0
+        private set
+
+    /** Every reading of that counter which said something new. Empty if nobody's counter was ever seen. */
+    val secretsAt = ArrayList<RunRecord.Count>()
+
+    /** Green, so every secret was found, however many that turns out to be once the room has a name. */
+    fun green(at: Int) {
+        allSecrets = true
+        greenAt = at
+        full(at)
+    }
+
+    private var greenAt: Int? = null
+
+    private fun full(at: Int) {
+        info?.let { counted(it.secrets, at) }
+    }
+
+    /** The counter stood at [found]. True if that is news. */
+    fun counted(found: Int, at: Int): Boolean {
+        if (found < secretsSeen || (found == secretsSeen && secretsAt.isNotEmpty())) return false
+        secretsSeen = found
+        secretsAt.add(RunRecord.Count(at, found))
+        return true
+    }
 
     /** Crypts, and which of them each player who stood here is credited with. */
     var crypts = 0.0
@@ -36,6 +65,7 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
     /** Where two rooms look alike to the database, the map tells a puzzle from an ordinary room. */
     fun identify(candidates: List<RoomInfo>) {
         if (info == null) info = candidates.singleOrNull() ?: candidates.firstOrNull { (it.type == "PUZZLE") == (type == RoomType.PUZZLE) }
+        greenAt?.let(::full)
     }
 
     fun present(player: String, ticks: Int) {
@@ -51,7 +81,7 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
             cleared = cleared && !preCleared,
             clearTicks = before,
             allTicks = all,
-            secrets = if (preCleared && secretsSeen == 0) 0 else secrets,
+            secrets = if (foundBefore || (preCleared && secretsSeen == 0)) 0 else secrets,
             maxSecrets = info?.secrets ?: 0,
             crypts = cryptsBy,
             blood = type == RoomType.BLOOD,
@@ -152,7 +182,7 @@ object RoomTracker {
             room.clearedAt = DungeonSession.runTicks
             RunLog.event("cleared", "room" to room.label, "kind" to room.kind, "ticks" to RunLog.aliased(room.before))
         }
-        if (green) room.allSecrets = true
+        if (green) room.green(DungeonSession.runTicks)
     }
 
     /** Registers the room somebody just walked into, with all of its segments. */
@@ -185,7 +215,8 @@ object RoomTracker {
         if (done && !claimed) {
             room.preCleared = true
             room.cleared = true
-            room.allSecrets = green
+            room.foundBefore = green
+            if (green) room.green(DungeonSession.runTicks)
         }
         add(room)
         RunLog.event("room", "room" to room.label, "kind" to room.kind, "segments" to room.cells.size, "preCleared" to room.preCleared)
@@ -209,9 +240,24 @@ object RoomTracker {
         val (found, max) = parseSecrets(text) ?: return
         val room = byCell[cell] ?: return
         // The bar trails a room change by a moment. Its maximum says which room it is talking about.
-        if (room.info?.secrets != max || found <= room.secretsSeen) return
-        room.secretsSeen = found
+        if (room.info?.secrets != max || found > max || !room.counted(found, DungeonSession.runTicks)) return
         RunLog.event("secret", "room" to room.label, "found" to found, "max" to max)
+    }
+
+    /** The mods' room lists disagree on a hyphen. */
+    private fun plain(name: String) = name.replace('-', ' ')
+
+    /** What another mod's map knows about rooms nobody here has stood in, by the room's name. */
+    fun onSynced(counts: Map<String, Int>) {
+        if (counts.isEmpty()) return
+        val byName = counts.mapKeys { plain(it.key) }
+        for (room in list) {
+            val info = room.info ?: continue
+            val found = byName[plain(info.name)] ?: continue
+            // Its zero may as well mean that it does not know.
+            if (found !in 1..info.secrets || !room.counted(found, DungeonSession.runTicks)) continue
+            RunLog.event("secret", "room" to room.label, "found" to found, "max" to info.secrets, "from" to "NoammAddons")
+        }
     }
 
     internal fun parseSecrets(text: String): Pair<Int, Int>? {

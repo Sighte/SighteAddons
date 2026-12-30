@@ -10,6 +10,8 @@ import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -43,9 +45,16 @@ class RunRecord(
         val score: ClearScore.Room,
         /** Already done when somebody first came by. Nobody is paid for it. */
         val preCleared: Boolean = false,
+        /** The room's secret counter over the run, each time it was seen with a new value. */
+        val secretsAt: List<Count> = emptyList(),
     ) {
         val label get() = score.label
+
+        /** The last count seen by tick [at]. Null if nobody had seen the counter by then. */
+        fun secretsBy(at: Int): Count? = secretsAt.lastOrNull { it.at <= at }
     }
+
+    class Count(val at: Int, val found: Int)
 
     val rows by lazy { ClearScore.rows(ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late)) }
     val clearers get() = rows.filterNot { it.campOnly }
@@ -71,6 +80,11 @@ class RunRecord(
             bloodDoneAt ?: 0,
         ).coerceAtLeast(1)
     }
+
+    /** The same run, with better secret counts. */
+    fun withSecrets(known: Map<String, Int>) = RunRecord(
+        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths,
+    )
 
     fun toJson(): JsonObject {
         val out = JsonObject()
@@ -107,6 +121,7 @@ class RunRecord(
                 add("allTicks", counts(room.score.allTicks))
                 addProperty("secrets", room.score.secrets)
                 addProperty("maxSecrets", room.score.maxSecrets)
+                add("secretsAt", JsonArray().also { counts -> room.secretsAt.forEach { counts.add(it.at); counts.add(it.found) } })
                 add("crypts", counts(room.score.crypts))
                 addProperty("blood", room.score.blood)
             }
@@ -160,6 +175,8 @@ class RunRecord(
                             blood = room["blood"].asBoolean,
                         ),
                         room.optional("preCleared")?.asBoolean ?: false,
+                        // Runs from before 2.0.0-dev4 only know the last one.
+                        room.optional("secretsAt")?.asJsonArray?.let { counts -> List(counts.size() / 2) { Count(counts[it * 2].asInt, counts[it * 2 + 1].asInt) } }.orEmpty(),
                     )
                 },
                 bloodSeconds = json.optional("bloodSeconds")?.asDouble,
@@ -198,14 +215,25 @@ object RunStore {
 
     fun add(run: RunRecord) {
         synchronized(this) { runs = (listOf(run) + runs).take(KEEP) }
-        writer = Thread({ write(DIR, run) }, "sighteaddons-runs").also(Thread::start)
+        save(run)
     }
 
-    private var writer: Thread? = null
+    /** Puts [new] in the place of [old]. They started at the same time, so the file is the same as well. */
+    fun replace(old: RunRecord, new: RunRecord) {
+        synchronized(this) { runs = runs.map { if (it === old) new else it } }
+        save(new)
+    }
+
+    /** One thread, so an older version of the same run is never written last. */
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "sighteaddons-runs").apply { isDaemon = true } }
+
+    private fun save(run: RunRecord) {
+        writer.execute { write(DIR, run) }
+    }
 
     /** Waits for the last run to be on disk: the game is closing. */
     fun flush() {
-        writer?.join(2_000)
+        runCatching { writer.submit {}.get(2, TimeUnit.SECONDS) }
     }
 
     internal fun write(dir: Path, run: RunRecord) {

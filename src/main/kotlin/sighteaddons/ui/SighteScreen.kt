@@ -41,8 +41,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private val settings = listOf(
         Setting("Run summary", "Print everybody's score in chat when a run ends", { Config.summary }, { Config.summary = it }),
-        Setting("Secrets from other mods", "Read the counts NoammAddons, Stella, Odin, Skyblocker, Devonian and Frost print", { Config.otherMods }, { Config.otherMods = it }),
-        Setting("Secret lookup", "Ask our proxy for exact counts. It gets the party's UUIDs and nothing about the run", { Config.secretLookup }, { Config.secretLookup = it }),
+        Setting("Secrets from other mods", "Wait for the counts Odin, NoammAddons and others print after a run, and use those", { Config.otherMods }, { Config.otherMods = it }),
         Setting("Reduce motion", "Show changes at once instead of moving them", { Config.reduceMotion }, {
             Config.reduceMotion = it
             Motion.reduceMotion = it
@@ -318,7 +317,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
                 )
             }
         val worth = if (room.score.cleared && room.score.worth > 0.0) ", worth ${points(room.score.worth)}" else ""
-        val found = if (room.score.maxSecrets > 0) ", ${room.score.secrets} of ${room.score.maxSecrets} secrets seen" else ""
+        val found = when {
+            room.score.maxSecrets == 0 -> ""
+            room.secretsAt.isEmpty() && room.score.secrets == 0 -> ", ${room.score.maxSecrets} secrets, counter never seen"
+            else -> ", ${room.secretsAt.lastOrNull()?.found ?: room.score.secrets} of ${room.score.maxSecrets} secrets"
+        }
         table(room.label, "Until clear", "After", lines, x, y, w, h - 18f, scrolls = false)
         val state = when {
             room.preCleared -> "Already cleared when somebody first came by$found"

@@ -14,36 +14,94 @@ object RunSummary {
     /** Long enough for Hypixel's own block to have scrolled by and for other mods to have spoken. */
     private const val WAIT_TICKS = 50
 
-    /** The longest a slow lookup may hold the summary back. */
-    private const val WAIT_MAX_TICKS = 160
+    /** The longest other mods may hold the summary back with their secret counts. */
+    private const val WAIT_MAX_TICKS = 240
+
+    /** For how long after it a count may still correct the saved run. */
+    private const val LATE_TICKS = 600
     private const val BAR = 20
     private const val WORTH_KEEPING = 3
 
     private var waited = -1
 
-    val running get() = waited >= 0
+    /** The run already printed, while counts for it may still come. */
+    private var printed: RunRecord? = null
+    private var since = 0
+    private var corrected = false
+    private var ending = false
 
-    fun reset() {
-        waited = -1
-    }
+    /** The debug file of that run is closed. */
+    private var left = false
 
     fun begin() {
+        done()
         waited = 0
+        left = false
+        OtherMods.begin()
     }
 
     fun tick() {
+        if (printed != null) late()
         if (waited < 0) return
         waited++
-        if (waited < WAIT_TICKS || (SecretApi.waiting && waited < WAIT_MAX_TICKS)) return
+        val owed = Config.otherMods && OtherMods.waiting()
+        if (waited < WAIT_TICKS || (owed && waited < WAIT_MAX_TICKS)) return
         finish()
+    }
+
+    /** The player has gone elsewhere. Counts may still come, and still belong to that run. */
+    fun left() {
+        left = true
+    }
+
+    /** Counts that came after the summary: the saved run gets them, and chat says so once. */
+    private fun late() {
+        val run = printed ?: return
+        since++
+        if (corrected && !OtherMods.waiting(emptySet())) {
+            corrected = false
+            val known = OtherMods.plausible(OtherMods.counts(), run.floorSecrets, run.players.size)
+            if (known != run.knownSecrets) {
+                val better = run.withSecrets(known)
+                RunStore.replace(run, better)
+                printed = better
+                if (Config.summary) say("Secret counts came in late, /sa shows the new scores")
+            }
+        }
+        if (since < LATE_TICKS) return
+        done()
+    }
+
+    private fun done() {
+        // Mods print nothing about a party of one, and may not get to it if the player is off at once.
+        if (Config.otherMods && !left && (printed?.players?.size ?: 0) > 1) OtherMods.end()
+        printed = null
+    }
+
+    /** A chat line that may be another mod's. [local] ones never came from the server, so nobody said them. */
+    fun onOtherMod(text: String, local: Boolean = false) {
+        val run = printed
+        if (!Config.otherMods || (waited < 0 && run == null)) return
+        val party = run?.players?.map { it.name } ?: PartyTracker.members().map { it.name }
+        val new = OtherMods.onLine(text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets)
+        if (new) corrected = true
+        // In the tick of the summary the lines are its own.
+        if (!left && (run == null || since > 0) && (new || (local && text.contains("secret", ignoreCase = true)))) {
+            RunLog.event("mod_chat", "after" to if (run == null) waited else waited + since, "line" to party.fold(text.take(200)) { line, name -> line.replace(name, RunLog.alias(name)) })
+        }
     }
 
     /** Scores the run now and prints it. Also called when the player leaves while it is still waiting. */
     fun finish() {
         if (waited < 0) return
-        waited = -1
+        ending = true
         val result = score()
+        ending = false
+        waited = -1
         if (result.rows.isEmpty()) return
+        printed = result
+        since = 0
+        corrected = false
         log(result)
         RunStore.add(result)
         if (Config.summary) say(lines(result))
@@ -59,21 +117,20 @@ object RunSummary {
     /** The run as it stands. */
     fun score(finished: Boolean = true): RunRecord {
         val members = PartyTracker.members().filter { it.dungeonClass.isNotEmpty() }
-        val known = HashMap<String, Int>()
-        if (Config.otherMods) known.putAll(OtherMods.counts())
-        SecretApi.counts()?.let { known.putAll(SecretApi.plausible(it, PartyTracker.floorSecrets, members.size)) }
+        // Only a finished run has any: before that they are still the last one's.
+        val known = if (finished && Config.otherMods && ending) OtherMods.plausible(OtherMods.counts(), PartyTracker.floorSecrets, members.size) else emptyMap()
         // Tracking ends at the boss. A death in there says nothing about the clear.
         val end = members.maxOfOrNull { it.seenAt } ?: 0
         val deaths = PartyTracker.deaths().toList()
         return RunRecord(
-            startedAt = System.currentTimeMillis() - DungeonSession.runTicks * 50L,
+            startedAt = System.currentTimeMillis() - (DungeonSession.runTicks + waited.coerceAtLeast(0)) * 50L,
             floor = DungeonSession.floor ?: "?",
             finished = finished,
             late = DungeonSession.late,
             ticks = DungeonSession.runTicks,
             self = PartyTracker.self,
             players = members.map { ClearScore.Player(it.name, it.dungeonClass, deaths.count { d -> d.player == it.name && d.at <= end }) },
-            rooms = RoomTracker.rooms().map { RunRecord.Room(it.kind, it.cells.toList(), it.clearedAt, it.toScore(), it.preCleared) },
+            rooms = RoomTracker.rooms().map { RunRecord.Room(it.kind, it.cells.toList(), it.clearedAt, it.toScore(), it.preCleared, it.secretsAt.toList()) },
             bloodSeconds = BloodCamp.seconds,
             bloodOpenAt = BloodCamp.openedAt,
             bloodDoneAt = BloodCamp.doneAt,
@@ -87,7 +144,6 @@ object RunSummary {
     private fun log(result: RunRecord) {
         if (!RunLog.enabled) return
         PartyTracker.logSources()
-        SecretApi.log()
         RunLog.event("totals", "secrets" to result.floorSecrets, "crypts" to PartyTracker.crypts, "finished" to result.finished)
         for (room in RoomTracker.rooms()) {
             val scored = room.toScore()
