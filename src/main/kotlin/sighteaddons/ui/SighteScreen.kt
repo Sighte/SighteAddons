@@ -14,6 +14,7 @@ import sighteaddons.RunRecord
 import sighteaddons.RunStore
 import sighteaddons.RunSummary
 import sighteaddons.SighteAddons
+import sighteaddons.chat.ChatStyle
 import sighteaddons.ui.motion.Animatable
 import sighteaddons.ui.motion.Clock
 import sighteaddons.ui.motion.Easing
@@ -481,27 +482,66 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun settings(x: Float, y: Float, top: Float, h: Float) {
         Look.text("Settings", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
         val w = PANEL_W - PAD * 2
-        val rowH = 44f
         var at = top
         for (setting in settings) {
-            val over = hovered(x, at, w, rowH)
-            if (over) Sk.fill(x - 8f, at, w + 16f, rowH - 2f, Look.RAISED, 5f)
-            Look.text(setting.title, x, at + 6f, 15f, 12f, family = Type.SEMIBOLD)
-            Look.text(Sk.fit(setting.caption, w - 70f, 10f), x, at + 21f, 14f, 10f, Look.SOFT)
-            Look.switch(x + w - Look.SWITCH_W, at + (rowH - 2f - Look.SWITCH_H) / 2, spring(setting.title, if (setting.get()) 1f else 0f))
-            hit(x, at, w, rowH) {
-                setting.set(!setting.get())
+            setting(setting, x, at, w)
+            at += SETTING
+            // What the summary looks like belongs to the switch for it.
+            if (setting === settings.first()) at += designs(x, at, w)
+        }
+        val right = button("Open debug folder", x, at + 8f, ::openFolder) + 8f
+        runs.firstOrNull()?.let { run ->
+            button("Show the last run in chat", right, at + 8f) {
+                onClose()
+                RunSummary.print(run)
+            }
+        }
+        Look.text("Sighte Addons ${SighteAddons.version()}", x, top + h - 14f, 14f, 9.5f, Look.FAINT)
+    }
+
+    private fun setting(setting: Setting, x: Float, y: Float, w: Float) {
+        if (hovered(x, y, w, SETTING)) Sk.fill(x - 8f, y, w + 16f, SETTING - 2f, Look.RAISED, 5f)
+        Look.text(setting.title, x, y + 6f, 15f, 12f, family = Type.SEMIBOLD)
+        Look.text(Sk.fit(setting.caption, w - 70f, 10f), x, y + 21f, 14f, 10f, Look.SOFT)
+        Look.switch(x + w - Look.SWITCH_W, y + (SETTING - 2f - Look.SWITCH_H) / 2, spring(setting.title, if (setting.get()) 1f else 0f))
+        hit(x, y, w, SETTING) {
+            setting.set(!setting.get())
+            Config.save()
+        }
+    }
+
+    /** A sketch of every chat design, to be picked with one click. Returns how high it is. */
+    private fun designs(x: Float, y: Float, w: Float): Float {
+        val gap = 8f
+        val tileW = (w - gap * (ChatStyle.entries.size - 1)) / ChatStyle.entries.size
+        val tileH = ChatPreview.H + 16f
+        var shown = Config.chatStyle
+        ChatStyle.entries.forEachIndexed { i, style ->
+            val left = x + i * (tileW + gap)
+            val chosen = style == Config.chatStyle
+            val over = hovered(left, y, tileW, tileH + 18f)
+            if (over) shown = style
+            if (chosen) Sk.fill(left - 1.5f, y - 1.5f, tileW + 3f, tileH + 3f, Look.TEXT, 6.5f)
+            Sk.fill(left, y, tileW, tileH, if (over && !chosen) Look.RAISED else CHAT_GROUND, 5f)
+            ChatPreview.draw(style, left + (tileW - ChatPreview.W) / 2, y + 8f)
+            Look.textCentre(style.label, left + tileW / 2, y + tileH + 3f, 15f, 10.5f, if (chosen || over) Look.TEXT else Look.SOFT, Type.SEMIBOLD)
+            hit(left, y, tileW, tileH + 18f) {
+                Config.chatStyle = style
                 Config.save()
             }
-            at += rowH
         }
-        val label = "Open debug folder"
-        val button = Sk.width(label, 11f, Type.SEMIBOLD) + 24f
-        val over = hovered(x, at + 8f, button, 26f)
-        Sk.fill(x, at + 8f, button, 26f, if (over) Look.TEXT else Look.LINE, 5f)
-        Look.textCentre(label, x + button / 2, at + 8f, 26f, 11f, if (over) Look.GROUND else Look.TEXT, Type.SEMIBOLD)
-        hit(x, at + 8f, button, 26f) { openFolder() }
-        Look.text("Sighte Addons ${SighteAddons.version()}", x, top + h - 14f, 14f, 9.5f, Look.FAINT)
+        Look.text(Sk.fit(shown.caption, w, 10f), x, y + tileH + 20f, 14f, 10f, Look.SOFT)
+        return tileH + 42f
+    }
+
+    /** Returns where it ends. */
+    private fun button(label: String, x: Float, y: Float, action: () -> Unit): Float {
+        val w = Sk.width(label, 11f, Type.SEMIBOLD) + 24f
+        val over = hovered(x, y, w, 26f)
+        Sk.fill(x, y, w, 26f, if (over) Look.TEXT else Look.LINE, 5f)
+        Look.textCentre(label, x + w / 2, y, 26f, 11f, if (over) Look.GROUND else Look.TEXT, Type.SEMIBOLD)
+        hit(x, y, w, 26f, action)
+        return x + w
     }
 
     private fun openFolder() {
@@ -640,6 +680,10 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         const val ROW = 34f
         const val CAMP = 50f
         const val LINE = 15f
+        const val SETTING = 44f
+
+        /** Darker than the panel, like a chat. */
+        const val CHAT_GROUND = 0xFF0F141D.toInt()
         const val NOTHING = "–"
 
         /** Playback: a minute of the run in six seconds. */

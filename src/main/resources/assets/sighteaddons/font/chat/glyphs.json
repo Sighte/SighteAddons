@@ -1,0 +1,120 @@
+{
+ "providers": [
+  {
+   "type": "space",
+   "advances": {
+    "\ue000": 1,
+    "\ue001": 2,
+    "\ue002": 4,
+    "\ue003": 8,
+    "\ue004": 16,
+    "\ue005": 32,
+    "\ue006": 64,
+    "\ue007": 128,
+    "\ue008": 256,
+    "\ue010": -1,
+    "\ue011": -2,
+    "\ue012": -4,
+    "\ue013": -8,
+    "\ue014": -16,
+    "\ue015": -32,
+    "\ue016": -64,
+    "\ue017": -128,
+    "\ue018": -256,
+    "\ue01a": 0.5,
+    "\ue01b": 0.25,
+    "\ue01c": 0.125
+   }
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/full.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue020\ue021\ue022\ue023\ue024\ue025\ue026"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/bar.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue030\ue031\ue032\ue033\ue034\ue035\ue036"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/slim.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue040\ue041\ue042\ue043\ue044\ue045\ue046"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/tall.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue050\ue051\ue052\ue053\ue054\ue055\ue056"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/foot.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue060\ue061\ue062\ue063\ue064\ue065\ue066"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/icons.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue080\ue081\ue082\ue083\ue084\ue085\ue086\ue087\ue088\ue089"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/cut.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue0a0\ue0a1\ue0a2\ue0a3\ue0a4\ue0a5\ue0a6\ue0a7\ue0a8\ue0a9\ue0aa\ue0ab\ue0ac\ue0ad\ue0ae\ue0af\ue0b0\ue0b1\ue0b2\ue0b3\ue0b4"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/big_top.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue0c0\ue0c1\ue0c2\ue0c3\ue0c4\ue0c5\ue0c6\ue0c7\ue0c8\ue0c9"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/big_bottom.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue0d0\ue0d1\ue0d2\ue0d3\ue0d4\ue0d5\ue0d6\ue0d7\ue0d8\ue0d9\ue0da"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "sighteaddons:font/chat/map.png",
+   "height": 9,
+   "ascent": 8,
+   "chars": [
+    "\ue100\ue101\ue102\ue103\ue104\ue105\ue106\ue107\ue108\ue109\ue10a\ue10b\ue10c\ue10d\ue10e\ue10f\ue110\ue111\ue112\ue113\ue114\ue115\ue116\ue117\ue118\ue119\ue11a\ue11b\ue11c\ue11d\ue11e\ue11f"
+   ]
+  }
+ ]
+}

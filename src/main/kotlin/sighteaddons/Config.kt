@@ -3,6 +3,7 @@ package sighteaddons
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
+import sighteaddons.chat.ChatStyle
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -18,6 +19,9 @@ object Config {
 
     /** Print the clear-score summary when a run ends. */
     var summary = true
+
+    /** What that summary looks like. */
+    internal var chatStyle = ChatStyle.MAP
 
     /** Read per-player secret counts that other installed mods print into the chat. */
     var otherMods = true
@@ -35,6 +39,7 @@ object Config {
             fun bool(key: String, fallback: Boolean) =
                 obj[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: fallback
             summary = bool("summary", summary)
+            chatStyle = ChatStyle.of(obj["chatStyle"]?.takeIf { it.isJsonPrimitive }?.asString)
             otherMods = bool("otherMods", otherMods)
             debugFile = bool("debugFile", debugFile)
             reduceMotion = bool("reduceMotion", reduceMotion)
@@ -46,6 +51,7 @@ object Config {
     fun save() {
         val obj = JsonObject()
         obj.addProperty("summary", summary)
+        obj.addProperty("chatStyle", chatStyle.name)
         obj.addProperty("otherMods", otherMods)
         obj.addProperty("debugFile", debugFile)
         obj.addProperty("reduceMotion", reduceMotion)

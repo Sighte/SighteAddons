@@ -138,8 +138,8 @@ class SighteAddons : ClientModInitializer {
     /** `/sa score`: the standings as they are right now. */
     private fun scoreNow(): Int {
         when {
-            DungeonSession.calibrated && !ended -> RunSummary.say(RunSummary.lines(RunSummary.score()))
-            else -> RunStore.runs.firstOrNull()?.let { RunSummary.say(RunSummary.lines(it)) } ?: RunSummary.say("no run to score yet")
+            DungeonSession.calibrated && !ended -> RunSummary.print(RunSummary.score())
+            else -> RunStore.runs.firstOrNull()?.let { RunSummary.print(it) } ?: RunSummary.say("no run to score yet")
         }
         return 1
     }

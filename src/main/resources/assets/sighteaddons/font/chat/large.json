@@ -1,0 +1,20 @@
+{
+ "providers": [
+  {
+   "type": "space",
+   "advances": {
+    " ": 5
+   }
+  },
+  {
+   "type": "ttf",
+   "file": "sighteaddons:barlow-condensed-semibold.ttf",
+   "size": 21,
+   "oversample": 4,
+   "shift": [
+    0,
+    -0.5
+   ]
+  }
+ ]
+}

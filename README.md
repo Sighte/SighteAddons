@@ -12,9 +12,21 @@ jar into `mods/`.
 
 ## What you see
 
-When a run ends, a headline and one line per clearer appear in chat: score, bar, name, rooms, secrets,
-deaths. Hover a line for the rooms behind it, click the headline for the map. The Mage has a line of
-their own below: how long blood took, and the grade for it.
+When a run ends, everybody's score appears in chat, with their rooms, secrets and deaths. Hover a player
+for the rooms behind the score, click the headline for the map. The Mage is shown apart from the
+clearers: how long blood took, and the grade for it.
+
+What that looks like is up to you. `/sa settings` has a small picture of each design, and one click
+picks it:
+
+- **Map**, the default: the dungeon in the colours of who cleared it. Point at a room for who got what.
+- **Table**: the scores as a ladder of colours, with a bar for each.
+- **Tiles**: a tile per player with a big score.
+- **Team bar**: the party as one bar, shared out by score. Only four lines.
+- **Best first**: the best clearer up front, everybody else below.
+- **Text**: plain text. A chat too narrow for one of the others gets this too.
+
+`Show the last run in chat` in the settings prints the last run again in the design you picked.
 
 `/sa` opens the **map of the run**: the dungeon as it was, with everybody's route in the colour of their
 class.
@@ -71,7 +83,7 @@ Hypixel's own ticks:
 | up to 60 s | F | falling to 0 |
 | slower | Kick | 0 |
 
-The Mage is not ranked against the clearers. Past 60 seconds the chat line offers `/p kick`: clicking
+The Mage is not ranked against the clearers. Past 60 seconds the chat offers `/p kick`: clicking
 it only types the command, sending it is up to you.
 
 If somebody else camps, they get those points on top of their rooms and the Mage is scored as a clearer.

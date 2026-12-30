@@ -2,6 +2,7 @@ package sighteaddons
 
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.ChatComponent
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
@@ -104,7 +105,7 @@ object RunSummary {
         corrected = false
         log(result)
         RunStore.add(result)
-        if (Config.summary) say(lines(result))
+        if (Config.summary) print(result)
     }
 
     /** A run left before its end is kept for the map as well, once there is something to see. */
@@ -189,6 +190,21 @@ object RunSummary {
         else -> 0xAEB7C4
     }
 
+    /** The summary in chat, in the design from the settings. */
+    fun print(result: RunRecord) {
+        val client = Minecraft.getInstance()
+        val width = ChatComponent.getWidth(client.options.chatWidth().get()) / client.options.chatScale().get().coerceAtLeast(0.1)
+        // It is drawn in the middle of a game tick. A picture that fails must not take the game with it.
+        val lines = try {
+            Config.chatStyle.lines(result, width.toInt(), client.font.splitter::stringWidth)
+        } catch (e: RuntimeException) {
+            SighteAddons.LOGGER.error("Could not draw the summary as {}", Config.chatStyle, e)
+            lines(result)
+        }
+        say(lines)
+    }
+
+    /** The summary as plain text. */
     fun lines(result: RunRecord): List<Component> {
         val out = ArrayList<Component>()
         out.add(
@@ -261,11 +277,12 @@ object RunSummary {
         else -> RED
     }
 
-    private fun hover(row: ClearScore.Row): Component {
+    internal fun hover(row: ClearScore.Row): Component {
         val out = text("${row.name}  ${row.dungeonClass}", classColour(row.dungeonClass)).withStyle(ChatFormatting.BOLD)
         if (row.campOnly) {
             return out.append(plain("\nCamped blood instead of clearing, so only the camp counts.", 0xD1D1D6))
                 .append(plain("\n45s is 12 points, 50s is 7.5, 55s is 3, 60s is 0.", GREY))
+                .append(deaths(row))
         }
         for (room in row.rooms.take(HOVER_ROOMS)) {
             out.append(plain("\n%.2f  ".format(Locale.ROOT, room.points), 0xFFFFFF)).append(plain(room.label, 0xD1D1D6))
@@ -274,10 +291,15 @@ object RunSummary {
         if (row.rooms.size > HOVER_ROOMS) out.append(plain("\n+${row.rooms.size - HOVER_ROOMS} more", GREY))
         out.append(plain("\n%.2f  ".format(Locale.ROOT, row.secrets * ClearScore.SECRET), 0xFFFFFF)).append(plain(secrets(row), 0xD1D1D6))
         if (!row.secretsExact) out.append(plain("  estimated", GREY))
-        return out
+        if (row.crypts > 0.0) out.append(plain("\n%.2f  ".format(Locale.ROOT, row.crypts * ClearScore.SECRET), 0xFFFFFF)).append(plain("crypts", 0xD1D1D6))
+        row.bloodSeconds?.let { out.append(plain("\n%.2f  ".format(Locale.ROOT, BloodCamp.points(it)), 0xFFFFFF)).append(plain("%.1fs blood camp".format(Locale.ROOT, it), 0xD1D1D6)) }
+        return out.append(deaths(row))
     }
 
-    private const val RED = 0xE5484D
+    private fun deaths(row: ClearScore.Row) =
+        plain(if (row.deaths == 0) "" else if (row.deaths == 1) "\n1 death" else "\n${row.deaths} deaths", RED)
+
+    internal const val RED = 0xE5484D
     private const val HOVER_ROOMS = 12
     private const val GREY = 0xAEAEB2
 
@@ -287,7 +309,7 @@ object RunSummary {
     private fun faint(text: String) = text(text, 0x48484A).withStyle { it.withoutShadow() }
 
     /** [text], but not inheriting a bold parent. */
-    private fun plain(text: String, rgb: Int) = text(text, rgb).withStyle { it.withBold(false) }
+    internal fun plain(text: String, rgb: Int) = text(text, rgb).withStyle { it.withBold(false) }
 
     fun say(lines: List<Component>) {
         val chat = Minecraft.getInstance().gui.hud.chat
