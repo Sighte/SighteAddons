@@ -65,6 +65,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private var scrubbing = false
 
     private val hits = ArrayList<Hit>()
+    private val stamps = HashMap<RunRecord, RunStamp>()
     private val tweens = HashMap<String, Animatable>()
     private val springs = HashMap<String, Spring>()
     private var scroll = 0f
@@ -78,8 +79,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     }
 
     override val backdrop get() = Backdrop.BLUR
-    override val backdropDimTop get() = 0x59000000
-    override val backdropDimBottom get() = 0x73000000
+    override val backdropDimTop get() = 0x66100D0A
+    override val backdropDimBottom get() = 0x80100D0A.toInt()
 
     /** One size, scaled to the window whatever the GUI scale. */
     private val zoom get() = minOf(width / (PANEL_W + 20f), height / (PANEL_H + 16f), maxOf(1f, height / 540f))
@@ -102,6 +103,13 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         Sk.scale(zoom)
         Sk.shadow(x, y, PANEL_W, PANEL_H, 0x80000000.toInt(), RADIUS, blur = 30f, dy = 10f)
         Sk.fill(x, y, PANEL_W, PANEL_H, Look.GROUND, RADIUS)
+        if (tab == Tab.RUN && map != null) {
+            // The map lies lower than the scores next to it.
+            val split = PAD + MAP + GUTTER / 2
+            Sk.fill(x, y, split, PANEL_H, Look.WELL, RADIUS)
+            Sk.fill(x + split - RADIUS, y, RADIUS, PANEL_H, Look.WELL)
+        }
+        Sk.border(x, y, PANEL_W, PANEL_H, Look.LINE, RADIUS)
         tabs(x, y)
         val top = y + HEADER
         val h = PANEL_H - HEADER - PAD
@@ -119,7 +127,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             val w = Sk.width(entry.label, 11f, Type.SEMIBOLD)
             val over = hovered(right - w - 8f, y + 8f, w + 16f, 28f)
             Look.text(entry.label, right - w, y + 8f, 28f, 11f, if (entry == tab || over) Look.TEXT else Look.FAINT, Type.SEMIBOLD)
-            if (entry == tab) Sk.fill(right - w, y + 31f, w, 2f, Look.TEXT, 1f)
+            if (entry == tab) Sk.fill(right - w, y + 32f, w, 2f, Look.TORCH, 1f)
             hit(right - w - 8f, y + 8f, w + 16f, 28f) { open(entry) }
             right -= w + 20f
         }
@@ -134,8 +142,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private fun run(map: RunMap, x: Float, y: Float, top: Float, h: Float) {
         val run = map.run
-        var at = Look.text(run.floor, x, y + 7f, 30f, 24f, family = Type.CONDENSED) + 10f
-        at = Look.text(RunSummary.time(run.ticks), at, y + 7f, 30f, 16f, Look.TEXT, Type.CONDENSED) + 12f
+        var at = Look.text(run.floor, x, y + 7f, 30f, 26f, family = Type.CONDENSED) + 9f
+        at = Look.text(RunSummary.time(run.ticks), at, y + 7f, 30f, 26f, Look.FAINT, Type.CONDENSED) + 12f
         val facts = listOfNotNull(
             "${run.roomsCleared} rooms", run.floorSecrets?.let { "$it secrets" }, if (run.late) "joined late" else null, if (run.finished) null else "left early",
         )
@@ -192,55 +200,65 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         if (enabled) hit(x - 3f, y - 5f, size + 6f, size + 10f, action)
     }
 
-    /** Points are the length of the bar: rooms, then secrets, then crypts. */
+    /** The score, the disc that is this player on the map, and a bar as long as the points: rooms, secrets, crypts. */
     private fun clearer(run: RunRecord, row: ClearScore.Row, colour: Int, x: Float, y: Float, w: Float) {
         backing(row, x, y, w, ROW - 2f)
-        Sk.fill(x, y + 5f, 3f, ROW - 12f, colour, 1.5f)
-        val score = RunSummary.score(row.score)
-        Look.textRight(score, x + w - 8f, y, ROW - 2f, 20f, family = Type.CONDENSED)
-        val space = w - 60f
-        val name = Look.text(Sk.fit(row.name, 130f, 12f, Type.SEMIBOLD), x + 11f, y + 3f, 14f, 12f, family = Type.SEMIBOLD)
-        val taken = Look.text(row.dungeonClass, name + 6f, y + 3.5f, 14f, 9.5f, colour)
+        Look.textRight(RunSummary.score(row.score), x + SCORE, y, ROW - 2f, 23f, family = Type.CONDENSED)
+        val taken = title(row, row.dungeonClass, colour, x, y + 4f, crown = row === run.clearers.first() && run.best > 0)
         val facts = listOfNotNull(
             RunSummary.rooms(row), RunSummary.secrets(row),
             if (row.deaths == 0) null else if (row.deaths == 1) "1 death" else "${row.deaths} deaths",
             row.bloodSeconds?.let { "%.1fs camp".format(Locale.ROOT, it) },
         )
-        Look.textRight(Sk.fit(facts.joinToString(", "), x + w - 56f - taken, 9f), x + w - 48f, y + 3.5f, 14f, 9f, Look.SOFT)
+        Look.textRight(Sk.fit(facts.joinToString(", "), x + w - 18f - taken, 9.5f), x + w - 8f, y + 4f, 14f, 9.5f, Look.SOFT)
+        val space = w - SCORE - 18f
         val full = if (run.best > 0) space / run.best.toFloat() else 0f
         val grow = tween("grow", 1f, 600, Easing.ENTRANCE)
-        var from = x + 11f
+        var from = x + SCORE + 10f
+        Sk.fill(from, y + 23.5f, space, 5f, Look.alpha(Look.LINE, 0.6f), 1.5f)
         val parts = listOf(
-            row.rooms.sumOf { it.points } to 1f, (row.secrets ?: 0.0) * ClearScore.SECRET to 0.55f, row.crypts * ClearScore.SECRET to 0.3f,
+            row.rooms.sumOf { it.points } to 1f, (row.secrets ?: 0.0) * ClearScore.SECRET to 0.6f, row.crypts * ClearScore.SECRET to 0.35f,
         )
         for ((points, strength) in parts) {
             val length = points.toFloat() * full * grow
-            Sk.fill(from, y + 22f, length - 1f, 4f, Look.alpha(colour, strength))
+            Sk.fill(from, y + 23.5f, length - 1f, 5f, Look.mix(Look.GROUND, colour, strength), 1.5f)
             from += length
         }
     }
 
+    /** The player's disc, name and [what] they are. Returns where it ends. */
+    private fun title(row: ClearScore.Row, what: String, colour: Int, x: Float, y: Float, crown: Boolean = false): Float {
+        val disc = x + SCORE + 16f
+        Skija.circle(disc, y + 7f, 6f, Sk.color(colour))
+        Look.textCentre(row.dungeonClass.take(1), disc, y, 14f, 8.5f, Look.WELL, Type.CONDENSED)
+        var end = Look.text(Sk.fit(row.name, 130f, 12.5f, Type.SEMIBOLD), disc + 11f, y, 14f, 12.5f, family = Type.SEMIBOLD)
+        if (crown) {
+            Look.crown(end + 6f, y + 3f)
+            end += 16f
+        }
+        return Look.text(what, end + 6f, y + 0.5f, 14f, 9.5f, colour)
+    }
+
     /** The Mage is not in the ranking: no rooms, no bar, only how long blood took. */
     private fun camp(run: RunRecord, row: ClearScore.Row, colour: Int, x: Float, y: Float, w: Float) {
-        Sk.fill(x, y, w, CAMP, if (player == row.name || hovered(x, y, w, CAMP)) Look.mix(Look.BLOOD_GROUND, Look.BLOOD, 0.12f) else Look.BLOOD_GROUND, 6f)
-        val seconds = row.bloodSeconds
-        val name = Look.text(Sk.fit(row.name, 130f, 12f, Type.SEMIBOLD), x + 11f, y + 6f, 14f, 12f, family = Type.SEMIBOLD)
-        Look.text("${row.dungeonClass}, blood camp only", name + 6f, y + 6.5f, 14f, 9.5f, colour)
+        val on = tween("row.${row.name}", if (player == row.name) 1f else if (hovered(x, y, w, CAMP)) 0.5f else 0f, Motion.FAST)
+        Sk.fill(x, y, w, CAMP, Look.mix(Look.BLOOD_GROUND, Look.BLOOD, on * 0.14f), 6f)
         hit(x, y, w, CAMP) { choose(row.name) }
+        val seconds = row.bloodSeconds
+        title(row, "${row.dungeonClass}, blood camp only", colour, x, y + 7f)
+        Look.textRight(RunSummary.score(row.score), x + SCORE, y, CAMP, 23f, if (row.score == null) Look.FAINT else Look.TEXT, Type.CONDENSED)
+        val barX = x + SCORE + 10f
         if (seconds == null) {
-            Look.text(if (run.late) "You joined after blood was opened, so there is no score." else "Blood was never finished, so there is no score.", x + 11f, y + 26f, 14f, 10f, Look.SOFT)
+            Look.text(if (run.late) "Joined after blood was opened, so there is no score." else "Blood was never finished, so there is no score.", barX, y + 27f, 14f, 10f, Look.SOFT)
             return
         }
         val grade = BloodCamp.grade(seconds)
-        val shade = 0xFF000000.toInt() or RunSummary.gradeColour(grade)
-        val points = Look.textRight(RunSummary.score(row.score), x + w - 8f, y + 4f, 18f, 20f, family = Type.CONDENSED)
-        Look.textRight("%.1fs".format(Locale.ROOT, seconds), points - 12f, y + 4f, 18f, 14f, Look.TEXT, Type.CONDENSED)
+        Look.textRight("%.1fs".format(Locale.ROOT, seconds), x + w - 8f, y + 5f, 18f, 16f, Look.TEXT, Type.CONDENSED)
 
         // The scale runs past both ends, so a record and a disaster still have somewhere to be.
         val from = BloodCamp.BEST_SECONDS - 2
         val span = BloodCamp.KICK_SECONDS + 3 - from
-        val barX = x + 11f
-        val barW = w - 19f
+        val barW = w - SCORE - 18f
         fun place(at: Double) = barX + ((at - from) / span).toFloat().coerceIn(0f, 1f) * barW
         var start = from
         for (step in BloodCamp.GRADES + BloodCamp.Grade(BloodCamp.KICK, from + span)) {
@@ -248,24 +266,25 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             val tone = 0xFF000000.toInt() or RunSummary.gradeColour(step.label)
             val left = place(start)
             val width = place(step.until) - left - 1f
-            Sk.fill(left, y + 28f, width, 4f, Look.alpha(tone, if (here) 1f else 0.35f))
-            Look.textCentre(step.label, left + width / 2, y + 34f, 11f, 8.5f, if (here) shade else Look.FAINT, if (here) Type.SEMIBOLD else Type.REGULAR)
+            Sk.fill(left, y + 28f, width, 5f, Look.mix(Look.BLOOD_GROUND, tone, if (here) 1f else 0.38f), 1.5f)
+            Look.textCentre(step.label, left + width / 2, y + 36f, 11f, 9f, if (here) tone else Look.FAINT, if (here) Type.SEMIBOLD else Type.REGULAR)
             start = step.until
         }
         val mark = place(seconds)
-        Sk.fill(mark - 1f, y + 25f, 2f, 10f, Look.TEXT, 1f)
+        Sk.fill(mark - 2f, y + 24.5f, 4f, 12f, Look.BLOOD_GROUND, 2f)
+        Sk.fill(mark - 1f, y + 25.5f, 2f, 10f, Look.TEXT, 1f)
     }
 
     private fun backing(row: ClearScore.Row, x: Float, y: Float, w: Float, h: Float) {
         val on = tween("row.${row.name}", if (player == row.name) 1f else if (hovered(x, y, w, h)) 0.5f else 0f, Motion.FAST)
-        if (on > 0f) Sk.fill(x, y, w, h, Look.alpha(Look.LINE, on), 5f)
+        if (on > 0f) Sk.fill(x, y, w, h, Look.alpha(Look.LINE, on * 0.75f), 5f)
         hit(x, y, w, h) { choose(row.name) }
     }
 
     // --- the table below the scores ----------------------------------------------------------------
 
-    /** One line of it: a name, up to two muted columns and the points. */
-    private class Line(val label: String, val first: String, val second: String, val points: String, val colour: Int = Look.TEXT, val action: (() -> Unit)? = null)
+    /** One line of it: a name, up to two muted columns and the points. [parts] are who shares it, in place of [second]. */
+    private class Line(val label: String, val first: String, val second: String, val points: String, val colour: Int = Look.TEXT, val parts: List<Pair<Int, Double>> = emptyList(), val action: (() -> Unit)? = null)
 
     private fun table(title: String, first: String, second: String, lines: List<Line>, x: Float, y: Float, w: Float, h: Float, scrolls: Boolean = true) {
         Look.text(Sk.fit(title, w - 170f, 11f, Type.SEMIBOLD), x, y, 15f, 11f, family = Type.SEMIBOLD)
@@ -290,6 +309,12 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             Look.text(Sk.fit(line.label, w - 150f, 10f), x + 3f, at, LINE, 10f, line.colour)
             Look.textRight(line.first, columns[0], at, LINE, 11f, Look.SOFT, Type.CONDENSED)
             Look.textRight(line.second, columns[1], at, LINE, 11f, Look.SOFT, Type.CONDENSED)
+            var part = columns[1] - PARTS
+            for ((colour, share) in line.parts) {
+                val width = share.toFloat() * PARTS
+                Sk.fill(part, at + LINE / 2 - 2.5f, width - 1f, 5f, colour, 1.5f)
+                part += width
+            }
             Look.textRight(line.points, columns[2], at, LINE, 11f, if (line.points == NOTHING) Look.FAINT else Look.TEXT, Type.CONDENSED)
         }
         Sk.unclip()
@@ -298,10 +323,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private fun rooms(map: RunMap, x: Float, y: Float, w: Float, h: Float) {
         val rooms = map.run.rooms.filter { it.score.worth > 0.0 }.sortedBy { it.clearedAt ?: Int.MAX_VALUE }
-        table("Rooms in the order they were cleared", "Cleared", "Players", rooms.map { room ->
+        table("Rooms in the order they were cleared", "Cleared", "By", rooms.map { room ->
             Line(
-                room.label, room.clearedAt?.let(RunSummary::time) ?: NOTHING, map.run.shares(room).size.let { if (it == 0) NOTHING else "$it" },
-                if (room.score.cleared) points(room.score.worth) else NOTHING,
+                room.label, room.clearedAt?.let(RunSummary::time) ?: NOTHING, "",
+                if (room.score.cleared) points(room.score.worth) else NOTHING, if (room.score.cleared) Look.TEXT else Look.FAINT,
+                map.run.shares(room).let { shares -> map.run.players.mapNotNull { each -> shares[each.name]?.let { map.colour(each.name) to it } } },
             ) { pinned = room; scroll = 0f }
         }, x, y, w, h)
     }
@@ -367,8 +393,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val h = 22f
         val playing = speed > 0f
         val over = hovered(x, y, h, h)
-        Skija.circle(x + h / 2, y + h / 2, h / 2, Sk.color(if (over) Look.TEXT else Look.LINE))
-        val ink = if (over) Look.GROUND else Look.TEXT
+        Skija.circle(x + h / 2, y + h / 2, h / 2, Sk.color(if (over) Look.TORCH else Look.LINE))
+        val ink = if (over) Look.WELL else Look.TEXT
         if (playing) {
             Sk.fill(x + 7.5f, y + 7f, 2.6f, 8f, ink)
             Sk.fill(x + 12f, y + 7f, 2.6f, 8f, ink)
@@ -382,10 +408,12 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val middle = y + h / 2
         fun place(tick: Float) = trackX + (tick / run.clearTicks).coerceIn(0f, 1f) * trackW
         Sk.fill(trackX, middle - 1.5f, trackW, 3f, Look.LINE, 1.5f)
+        Sk.fill(trackX, middle - 1.5f, place(moment) - trackX, 3f, Look.FAINT, 1.5f)
         val from = run.bloodOpenAt?.toFloat()
         if (from != null) {
             val to = (run.bloodDoneAt ?: run.clearTicks).toFloat()
-            Sk.fill(place(from), middle - 1.5f, place(to) - place(from), 3f, Look.alpha(Look.BLOOD, 0.75f))
+            Sk.fill(place(from), middle - 1.5f, place(to) - place(from), 3f, Look.mix(Look.WELL, Look.BLOOD, 0.4f))
+            Sk.fill(place(from), middle - 1.5f, place(minOf(to, moment)) - place(from), 3f, Look.BLOOD)
         }
         val now = place(moment)
         for (room in run.rooms) {
@@ -399,6 +427,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             Skija.line(at - 2f, middle + 4f, at + 2f, middle + 8f, 1.2f, colour)
             Skija.line(at + 2f, middle + 4f, at - 2f, middle + 8f, 1.2f, colour)
         }
+        Sk.fill(now - 3f, middle - 7.5f, 6f, 15f, Look.WELL, 3f)
         Sk.fill(now - 1.5f, middle - 6f, 3f, 12f, Look.TEXT, 1.5f)
         Look.textRight(RunSummary.time(moment.toInt()), x + MAP, y, h, 13f, family = Type.CONDENSED)
         hit(trackX - 5f, y, trackW + 10f, h) {
@@ -438,35 +467,37 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun history(x: Float, y: Float, top: Float, h: Float) {
         Look.text("History", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
         val w = PANEL_W - PAD * 2
-        val columns = floatArrayOf(x + 178f, x + 250f, x + 326f, x + 402f, x + 490f, x + 590f)
+        val columns = floatArrayOf(x + 226f, x + 288f, x + 354f, x + 434f, x + 524f, x + 572f)
         val heads = listOf("Time", "Rooms", "Secrets", "Your score", "Best clearer")
         heads.forEachIndexed { i, head -> Look.textRight(head, columns[i], top, 16f, 9.5f, Look.FAINT) }
         Look.text("Blood camp", columns[5], top, 16f, 9.5f, Look.FAINT)
         Sk.fill(x, top + 18f, w, 1f, Look.LINE)
         val from = top + 20f
         val view = h - 20f
-        val rowH = 26f
+        val rowH = 38f
         scrollable(runs.size * rowH, view)
         Sk.clip(x, from, w, view)
         runs.forEachIndexed { i, run ->
             val at = from + i * rowH - scroll
             if (at + rowH < from || at > from + view) return@forEachIndexed
             if (hovered(x, at, w, rowH) && mouseY in from..from + view) Sk.fill(x, at, w, rowH, Look.RAISED, 4f)
-            Look.text(run.floor, x + 6f, at, rowH, 14f, family = Type.CONDENSED)
-            Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), x + 38f, at, rowH, 10.5f, Look.SOFT)
+            stamps.getOrPut(run) { RunStamp(run) }.draw(x + 6f, at + 4f, rowH - 8f)
+            Look.text(run.floor, x + 48f, at, rowH, 18f, family = Type.CONDENSED)
+            Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), x + 78f, at, rowH, 10.5f, Look.SOFT)
             val own = run.rows.firstOrNull { it.name == run.self }
             val values = listOf(
                 if (run.finished) RunSummary.time(run.ticks) else "left early", "${run.roomsCleared}", run.floorSecrets?.toString() ?: NOTHING,
                 own?.let { RunSummary.score(it.score) } ?: NOTHING, RunSummary.score(run.best),
             )
             values.forEachIndexed { c, value ->
-                Look.textRight(value, columns[c], at, rowH, 13f, if (c == 3) Look.TEXT else Look.SOFT, Type.CONDENSED)
+                val best = c == 3 && own != null && !own.campOnly && own.score == run.best
+                Look.textRight(value, columns[c], at, rowH, if (c == 3) 18f else 14f, if (best) Look.TORCH else if (c == 3) Look.TEXT else Look.SOFT, Type.CONDENSED)
             }
             val camp = run.rows.firstOrNull { it.camper }?.takeIf { it.bloodSeconds != null }
             if (camp != null) {
                 val seconds = camp.bloodSeconds!!
                 val grade = BloodCamp.grade(seconds)
-                val end = Look.text("%.1fs".format(Locale.ROOT, seconds), columns[5], at, rowH, 13f, Look.SOFT, Type.CONDENSED)
+                val end = Look.text("%.1fs".format(Locale.ROOT, seconds), columns[5], at, rowH, 14f, Look.SOFT, Type.CONDENSED)
                 val after = Look.text(grade, end + 6f, at, rowH, 11f, 0xFF000000.toInt() or RunSummary.gradeColour(grade), Type.SEMIBOLD)
                 Look.text(Sk.fit(camp.name, x + w - after - 8f, 10f), after + 6f, at, rowH, 10f, Look.FAINT)
             }
@@ -503,6 +534,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private fun setting(setting: Setting, x: Float, y: Float, w: Float) {
         if (hovered(x, y, w, SETTING)) Sk.fill(x - 8f, y, w + 16f, SETTING - 2f, Look.RAISED, 5f)
+        if (setting !== settings.first()) Sk.fill(x, y - 1f, w, 1f, Look.alpha(Look.LINE, 0.6f))
         Look.text(setting.title, x, y + 6f, 15f, 12f, family = Type.SEMIBOLD)
         Look.text(Sk.fit(setting.caption, w - 70f, 10f), x, y + 21f, 14f, 10f, Look.SOFT)
         Look.switch(x + w - Look.SWITCH_W, y + (SETTING - 2f - Look.SWITCH_H) / 2, spring(setting.title, if (setting.get()) 1f else 0f))
@@ -523,8 +555,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             val chosen = style == Config.chatStyle
             val over = hovered(left, y, tileW, tileH + 18f)
             if (over) shown = style
-            if (chosen) Sk.fill(left - 1.5f, y - 1.5f, tileW + 3f, tileH + 3f, Look.TEXT, 6.5f)
-            Sk.fill(left, y, tileW, tileH, if (over && !chosen) Look.RAISED else CHAT_GROUND, 5f)
+            if (chosen) Sk.fill(left - 1.5f, y - 1.5f, tileW + 3f, tileH + 3f, Look.TORCH, 6.5f)
+            Sk.fill(left, y, tileW, tileH, if (over && !chosen) Look.RAISED else Look.WELL, 5f)
             ChatPreview.draw(style, left + (tileW - ChatPreview.W) / 2, y + 8f)
             Look.textCentre(style.label, left + tileW / 2, y + tileH + 3f, 15f, 10.5f, if (chosen || over) Look.TEXT else Look.SOFT, Type.SEMIBOLD)
             hit(left, y, tileW, tileH + 18f) {
@@ -540,8 +572,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun button(label: String, x: Float, y: Float, action: () -> Unit): Float {
         val w = Sk.width(label, 11f, Type.SEMIBOLD) + 24f
         val over = hovered(x, y, w, 26f)
-        Sk.fill(x, y, w, 26f, if (over) Look.TEXT else Look.LINE, 5f)
-        Look.textCentre(label, x + w / 2, y, 26f, 11f, if (over) Look.GROUND else Look.TEXT, Type.SEMIBOLD)
+        Sk.fill(x, y, w, 26f, if (over) Look.TORCH else Look.LINE, 5f)
+        Look.textCentre(label, x + w / 2, y, 26f, 11f, if (over) Look.WELL else Look.TEXT, Type.SEMIBOLD)
         hit(x, y, w, 26f, action)
         return x + w
     }
@@ -679,13 +711,17 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         const val HEADER = 44f
         const val MAP = 366f
         const val GUTTER = 22f
-        const val ROW = 34f
-        const val CAMP = 50f
-        const val LINE = 15f
+        const val ROW = 37f
+        const val CAMP = 52f
+        const val LINE = 16f
+
+        /** Where the column of scores ends. */
+        const val SCORE = 40f
+
+        /** The bar of who shares a room. */
+        const val PARTS = 34f
         const val SETTING = 44f
 
-        /** Darker than the panel, like a chat. */
-        const val CHAT_GROUND = 0xFF0F141D.toInt()
         const val NOTHING = "–"
 
         /** Playback: a minute of the run in six seconds. */

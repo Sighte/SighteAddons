@@ -70,6 +70,8 @@ internal class RunMap(val run: RunRecord) {
     fun draw(at: Float, player: ClearScore.Row?, focus: RunRecord.Room?) {
         chosen = player?.name
         for (cell in unopened) unopened(cell)
+        // Stone slabs on a table: each one shows its edge below.
+        for (room in run.rooms) plate(room, Look.mix(colour(room, at, player), BLACK, 0.5f), 0f, THICK)
         for (room in run.rooms) {
             if (room === focus) plate(room, Look.TEXT, -1.2f)
             plate(room, colour(room, at, player), 0f)
@@ -90,18 +92,18 @@ internal class RunMap(val run: RunRecord) {
     private fun colour(room: RunRecord.Room, at: Float, player: ClearScore.Row?): Int {
         var colour = Look.plate(room.kind)
         val done = room.clearedAt?.let { it <= at } ?: (room.score.cleared || room.preCleared || room.kind in OPEN)
-        if (!done) colour = Look.mix(colour, Look.GROUND, 0.55f)
-        if (player != null && (room.score.allTicks[player.name] ?: 0) == 0) colour = Look.mix(colour, Look.GROUND, 0.5f)
+        if (!done) colour = Look.mix(colour, Look.WELL, 0.6f)
+        if (player != null && (room.score.allTicks[player.name] ?: 0) == 0) colour = Look.mix(colour, Look.WELL, 0.6f)
         return colour
     }
 
     /** One plate per room: its cells, and the seams between them closed. */
-    private fun plate(room: RunRecord.Room, colour: Int, inset: Float) {
+    private fun plate(room: RunRecord.Room, colour: Int, inset: Float, down: Float = 0f) {
         val edge = GAP + inset
         val side = pitch - edge * 2
         for (cell in room.cells) {
             val x = cellX(cell) + edge
-            val y = cellY(cell) + edge
+            val y = cellY(cell) + edge + down
             Sk.fill(x, y, side, side, colour, 5f - inset)
             val east = Pos(cell.x + DungeonGrid.ROOM_SIZE, cell.z) in room.cells
             val south = Pos(cell.x, cell.z + DungeonGrid.ROOM_SIZE) in room.cells
@@ -174,7 +176,7 @@ internal class RunMap(val run: RunRecord) {
         // The routes run underneath; the room's own colour behind the words keeps them readable.
         val textW = maxOf(lines.maxOf { Sk.width(it, 8.5f, Type.CONDENSED) }, spent?.let { pointsW + Sk.width(it, 8.5f, Type.CONDENSED) } ?: 0f)
         val textH = lines.size * 9f + if (points != null) 13f else if (spent != null) 9f else 0f
-        Sk.fill(x - 3f, y - 1f, textW + 6f, textH + 3f, Look.alpha(colour(room, at, player), 0.8f), 3f)
+        Sk.fill(x - 3f, y - 1f, textW + 6f, textH + 3f, Look.alpha(colour(room, at, player), 0.88f), 3f)
 
         for (line in lines) {
             Sk.text(line, x, y, 8.5f, if (involved) Look.TEXT else Look.FAINT, Type.CONDENSED)
@@ -213,8 +215,8 @@ internal class RunMap(val run: RunRecord) {
         val right = cellX(cell) + pitch - GAP - 4f
         val bottom = cellY(cell) + pitch - GAP - 3f
         val w = Sk.width(text, size, Type.CONDENSED)
-        Sk.fill(right - w - 3f, bottom - size - 1f, w + 5f, size + 2.5f, Look.alpha(if (here) Look.GROUND else colour(room, at, player), 0.8f), 3f)
-        Sk.text(text, right - w, bottom - size, size, if (fresh || found == max) SECRET else if (here) Look.TEXT else Look.SOFT, Type.CONDENSED)
+        Sk.fill(right - w - 3f, bottom - size - 1f, w + 5f, size + 2.5f, Look.alpha(if (here) Look.WELL else colour(room, at, player), 0.8f), 3f)
+        Sk.text(text, right - w, bottom - size, size, if (fresh || found == max) Look.TORCH else if (here) Look.TEXT else Look.SOFT, Type.CONDENSED)
     }
 
     private fun inside(room: RunRecord.Room, player: String, at: Float): Boolean {
@@ -256,7 +258,9 @@ internal class RunMap(val run: RunRecord) {
             reached[name] = last
         }
         val width = if (aside) 1f else if (name == chosen) 1.8f else 1.3f
-        val colour = Sk.color(Look.alpha(colour(name), if (aside) 0.1f else if (name == chosen) 0.95f else 0.75f))
+        val colour = Sk.color(Look.alpha(colour(name), if (aside) 0.12f else if (name == chosen) 1f else 0.9f))
+        // A dark edge keeps a route apart from the slab and from the ones it crosses.
+        if (!aside) Skija.strokeShape(shapes.getValue(name), width + 1.6f, Sk.color(Look.alpha(Look.WELL, 0.55f)))
         Skija.strokeShape(shapes.getValue(name), width, colour)
         // The step being taken, which would otherwise mean a new path every frame of a replay.
         val (x, z) = track.at(at) ?: return
@@ -292,9 +296,9 @@ internal class RunMap(val run: RunRecord) {
         val lane = (lanes[player.name] ?: 0f) * LANE
         val x = left + (px - west) * scale + lane
         val y = top + (pz - north) * scale + lane
-        Skija.circle(x, y, 5.2f, Sk.color(Look.alpha(Look.GROUND, strength)))
+        Skija.circle(x, y, 5.4f, Sk.color(Look.alpha(Look.WELL, strength)))
         Skija.circle(x, y, 4.2f, Sk.color(Look.alpha(colour(player.name), strength)))
-        Look.textCentre(player.dungeonClass.take(1), x, y - 4.2f, 8.4f, 6.5f, Look.alpha(Look.GROUND, strength), Type.CONDENSED)
+        Look.textCentre(player.dungeonClass.take(1), x, y - 4.2f, 8.4f, 6.5f, Look.alpha(Look.WELL, strength), Type.CONDENSED)
     }
 
     /** Native paths are not collected; the screen calls this when it is done with the map. */
@@ -315,16 +319,19 @@ internal class RunMap(val run: RunRecord) {
         /** How wide a door is, and the posts next to it. */
         const val DOOR = 15f
         const val POST = 3.6f
-        const val WITHER = 0xFF05070B.toInt()
+        const val WITHER = 0xFF080706.toInt()
+        const val BLACK = 0xFF000000.toInt()
+
+        /** How much of a slab's edge is to be seen. */
+        const val THICK = 2f
         const val EDGE = Look.FAINT
-        val CLOSED = Look.mix(Look.LINE, Look.GROUND, 0.45f)
+        val CLOSED = Look.mix(Look.LINE, Look.WELL, 0.55f)
 
         /** Rooms whose colour says nothing about what is behind a door. */
         val PLAIN = setOf("NORMAL", "ROOM", "ENTRANCE")
 
         /** Ticks a new secret stands out for. */
         const val FLASH = 40
-        val SECRET = 0xFFFFD166.toInt()
 
         /** Players walk the same corridors; a hair of offset keeps five routes apart. */
         const val LANE = 1.1f
@@ -334,5 +341,45 @@ internal class RunMap(val run: RunRecord) {
 
         /** Never cleared because there is nothing to clear. */
         val OPEN = setOf("ENTRANCE", "FAIRY")
+    }
+}
+
+/** A run's dungeon at the size of a stamp: every room in the colour of whoever got most of it. */
+internal class RunStamp(run: RunRecord) {
+    private class Tile(val column: Int, val row: Int, val east: Boolean, val south: Boolean, val colour: Int)
+
+    private val tiles: List<Tile>
+    private val across: Int
+    private val columns: Int
+    private val rows: Int
+
+    init {
+        val cells = run.rooms.flatMap { it.cells }
+        val west = cells.minOfOrNull { it.x } ?: 0
+        val north = cells.minOfOrNull { it.z } ?: 0
+        columns = ((cells.maxOfOrNull { it.x } ?: 0) - west) / DungeonGrid.ROOM_SIZE + 1
+        rows = ((cells.maxOfOrNull { it.z } ?: 0) - north) / DungeonGrid.ROOM_SIZE + 1
+        across = maxOf(columns, rows)
+        val classes = run.players.associate { it.name to it.dungeonClass }
+        tiles = run.rooms.flatMap { room ->
+            val who = if (room.score.blood) run.rows.firstOrNull { it.camper }?.name else run.shares(room).maxByOrNull { it.value }?.key
+            val colour = who?.let { 0xFF000000.toInt() or RunSummary.classColour(classes[it].orEmpty()) } ?: Look.LINE
+            room.cells.map { cell ->
+                Tile(
+                    (cell.x - west) / DungeonGrid.ROOM_SIZE, (cell.z - north) / DungeonGrid.ROOM_SIZE,
+                    Pos(cell.x + DungeonGrid.ROOM_SIZE, cell.z) in room.cells, Pos(cell.x, cell.z + DungeonGrid.ROOM_SIZE) in room.cells, colour,
+                )
+            }
+        }
+    }
+
+    fun draw(x: Float, y: Float, size: Float) {
+        val pitch = size / across
+        val side = pitch - 1f
+        val left = x + (size - columns * pitch) / 2
+        val top = y + (size - rows * pitch) / 2
+        for (tile in tiles) {
+            Sk.fill(left + tile.column * pitch, top + tile.row * pitch, if (tile.east) pitch else side, if (tile.south) pitch else side, tile.colour)
+        }
     }
 }
