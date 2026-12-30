@@ -325,6 +325,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         }
         table(room.label, "Until clear", "After", lines, x, y, w, h - 18f, scrolls = false)
         val state = when {
+            room.preCleared && lines.isEmpty() -> "Already cleared, and nobody was seen in here$found"
             room.preCleared -> "Already cleared when somebody first came by$found"
             room.clearedAt != null -> "Cleared at ${RunSummary.time(room.clearedAt)}$worth$found"
             room.score.worth <= 0.0 -> "Nothing to clear here"

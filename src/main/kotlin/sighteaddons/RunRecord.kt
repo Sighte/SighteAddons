@@ -37,6 +37,10 @@ class RunRecord(
     val knownSecrets: Map<String, Int>,
     val tracks: Map<String, Track>,
     val deaths: List<PartyTracker.Death>,
+    /** Null for a run from before 2.0.0-dev6, which did not look at them. */
+    private val seenDoors: List<Door>? = null,
+    /** Cells of rooms that the map showed, but nobody ever opened. */
+    val unopened: List<Pos> = emptyList(),
 ) {
     class Room(
         val kind: String,
@@ -55,6 +59,8 @@ class RunRecord(
     }
 
     class Count(val at: Int, val found: Int)
+
+    val doors by lazy { seenDoors ?: Door.walked(rooms, tracks.values) }
 
     val rows by lazy { ClearScore.rows(ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late)) }
     val clearers get() = rows.filterNot { it.campOnly }
@@ -83,7 +89,7 @@ class RunRecord(
 
     /** The same run, with better secret counts. */
     fun withSecrets(known: Map<String, Int>) = RunRecord(
-        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths,
+        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths, seenDoors, unopened,
     )
 
     fun toJson(): JsonObject {
@@ -132,6 +138,18 @@ class RunRecord(
                 addProperty("player", death.player)
             }
         })
+        seenDoors?.let { doors ->
+            out.add("doors", array(doors) { door ->
+                JsonObject().apply {
+                    addProperty("x", door.cell.x)
+                    addProperty("z", door.cell.z)
+                    addProperty("east", door.east)
+                    addProperty("kind", door.kind.name)
+                    addProperty("openedAt", door.openedAt)
+                }
+            })
+        }
+        out.add("unopened", JsonArray().also { cells -> unopened.forEach { cells.add(it.x); cells.add(it.z) } })
         return out
     }
 
@@ -186,6 +204,10 @@ class RunRecord(
                 knownSecrets = json.counts("knownSecrets"),
                 tracks = players.filter { it.has("track") }.associate { it["name"].asString to Track.fromJson(it.getAsJsonArray("track")) },
                 deaths = json.getAsJsonArray("deaths").map { it.asJsonObject }.map { PartyTracker.Death(it["at"].asInt, it["player"].asString) },
+                seenDoors = json.optional("doors")?.asJsonArray?.map { it.asJsonObject }?.map { door ->
+                    Door(Pos(door["x"].asInt, door["z"].asInt), door["east"].asBoolean, Door.Kind.valueOf(door["kind"].asString), door.optional("openedAt")?.asInt)
+                },
+                unopened = json.optional("unopened")?.asJsonArray?.let { cells -> List(cells.size() / 2) { Pos(cells[it * 2].asInt, cells[it * 2 + 1].asInt) } }.orEmpty(),
             )
         }
     }

@@ -123,6 +123,11 @@ object RunSummary {
         // Tracking ends at the boss. A death in there says nothing about the clear.
         val end = members.maxOfOrNull { it.seenAt } ?: 0
         val deaths = PartyTracker.deaths().toList()
+        val entrance = DungeonSession.mapEntrance
+        val physical = DungeonSession.physicalEntrance
+        val size = DungeonSession.mapRoomSize
+        // Whoever joins late does not hear the door open, but sees the room behind it.
+        val bloodAt = BloodCamp.openedAt ?: if (DungeonSession.late && RoomTracker.rooms().any { it.type == RoomType.BLOOD }) 0 else null
         return RunRecord(
             startedAt = System.currentTimeMillis() - (DungeonSession.runTicks + waited.coerceAtLeast(0)) * 50L,
             floor = DungeonSession.floor ?: "?",
@@ -139,6 +144,8 @@ object RunSummary {
             knownSecrets = known,
             tracks = members.associate { it.name to it.track.snapshot() },
             deaths = deaths,
+            seenDoors = if (entrance == null || physical == null) null else DoorTracker.doors(entrance, size, physical, bloodAt),
+            unopened = if (entrance == null || physical == null) emptyList() else DoorTracker.unopened(entrance, size, physical),
         )
     }
 

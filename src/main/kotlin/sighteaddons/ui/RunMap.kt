@@ -3,6 +3,7 @@ package sighteaddons.ui
 import org.blackaddons.blackskija.api.Skija
 import org.blackaddons.blackskija.api.SkijaShape
 import sighteaddons.ClearScore
+import sighteaddons.Door
 import sighteaddons.DungeonGrid
 import sighteaddons.Pos
 import sighteaddons.RunRecord
@@ -14,7 +15,9 @@ import java.util.Locale
 
 /** The dungeon of one run, drawn as it was at a moment of it: rooms, routes, and where everybody stood. */
 internal class RunMap(val run: RunRecord) {
-    private val cells = run.rooms.flatMap { it.cells }
+    private val roomAt = run.rooms.flatMap { room -> room.cells.map { it to room } }.toMap()
+    private val unopened = run.unopened.filter { it !in roomAt }
+    private val cells = roomAt.keys + unopened
     private val west = cells.minOfOrNull { it.x } ?: 0
     private val north = cells.minOfOrNull { it.z } ?: 0
     private val columns = ((cells.maxOfOrNull { it.x } ?: 0) - west) / DungeonGrid.ROOM_SIZE + 1
@@ -60,16 +63,18 @@ internal class RunMap(val run: RunRecord) {
             west + ((x - left) / pitch).toInt() * DungeonGrid.ROOM_SIZE,
             north + ((y - top) / pitch).toInt() * DungeonGrid.ROOM_SIZE,
         )
-        return run.rooms.firstOrNull { cell in it.cells }
+        return roomAt[cell]
     }
 
     /** Everything as of tick [at]. [player] is singled out; [focus] is the room pointed at. */
     fun draw(at: Float, player: ClearScore.Row?, focus: RunRecord.Room?) {
         chosen = player?.name
+        for (cell in unopened) unopened(cell)
         for (room in run.rooms) {
             if (room === focus) plate(room, Look.TEXT, -1.2f)
             plate(room, colour(room, at, player), 0f)
         }
+        for (door in run.doors) door(door, at, player)
         Sk.clip(squareX, squareY, square, square)
         routes(at, player)
         Sk.unclip()
@@ -105,6 +110,49 @@ internal class RunMap(val run: RunRecord) {
             if (east && south && Pos(cell.x + DungeonGrid.ROOM_SIZE, cell.z + DungeonGrid.ROOM_SIZE) in room.cells) {
                 Sk.fill(x + side / 2, y + side / 2, pitch, pitch, colour)
             }
+        }
+    }
+
+    /** A room nobody ever opened: the map shows that there is one, and not what it is. */
+    private fun unopened(cell: Pos) {
+        val side = pitch - GAP * 2
+        val x = cellX(cell) + GAP
+        val y = cellY(cell) + GAP
+        Sk.fill(x, y, side, side, CLOSED, 5f)
+        Look.textCentre("?", x + side / 2, y, side, 16f, Look.FAINT, Type.CONDENSED)
+    }
+
+    /**
+     * A bridge between two rooms, in the colour of the more particular one. Wither doors have black posts and
+     * the blood door red ones, and both are shut until they were opened.
+     */
+    private fun door(door: Door, at: Float, player: ClearScore.Row?) {
+        val a = roomAt[door.cell]
+        val b = roomAt[door.other]
+        if (a == null && b == null) return
+        val x = if (door.east) cellX(door.cell) + pitch else cellX(door.cell) + pitch / 2
+        val y = if (door.east) cellY(door.cell) + pitch / 2 else cellY(door.cell) + pitch
+        fun part(along: Float, across: Float, thick: Float, colour: Int, radius: Float = 0f) =
+            if (door.east) Sk.fill(x - along, y + across, along * 2, thick, colour, radius) else Sk.fill(x + across, y - along, thick, along * 2, colour, radius)
+
+        val open = door.openBy(at)
+        val post = when (door.kind) {
+            Door.Kind.NORMAL -> null
+            Door.Kind.WITHER -> WITHER
+            Door.Kind.BLOOD -> Look.BLOOD
+        }
+        val rooms = listOfNotNull(a, b)
+        val towards = rooms.firstOrNull { it.kind !in PLAIN } ?: rooms.first()
+        part(GAP + 0.5f, -DOOR / 2, DOOR, if (open && rooms.size == 2) colour(towards, at, player) else CLOSED)
+        if (post == null) return
+        if (!open) {
+            part(GAP, -DOOR / 2 - POST, DOOR + POST * 2, EDGE, 1.5f)
+            part(GAP - 0.8f, -DOOR / 2 - POST + 0.8f, DOOR + POST * 2 - 1.6f, post, 1f)
+            return
+        }
+        for (side in listOf(-DOOR / 2 - POST, DOOR / 2)) {
+            part(GAP, side, POST, EDGE, 1f)
+            part(GAP - 0.8f, side + 0.8f, POST - 1.6f, post)
         }
     }
 
@@ -262,7 +310,17 @@ internal class RunMap(val run: RunRecord) {
     private fun anchor(room: RunRecord.Room): Pos = room.cells.minWith(compareBy({ it.z }, { it.x }))
 
     private companion object {
-        const val GAP = 1.6f
+        const val GAP = 4f
+
+        /** How wide a door is, and the posts next to it. */
+        const val DOOR = 15f
+        const val POST = 3.6f
+        const val WITHER = 0xFF05070B.toInt()
+        const val EDGE = Look.FAINT
+        val CLOSED = Look.mix(Look.LINE, Look.GROUND, 0.45f)
+
+        /** Rooms whose colour says nothing about what is behind a door. */
+        val PLAIN = setOf("NORMAL", "ROOM", "ENTRANCE")
 
         /** Ticks a new secret stands out for. */
         const val FLASH = 40

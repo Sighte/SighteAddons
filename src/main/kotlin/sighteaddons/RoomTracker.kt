@@ -98,6 +98,7 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
 object RoomTracker {
     /** Rooms sit on a fixed grid; their sample columns are in the even chunks of this range. */
     private val CHUNKS = -12..-2
+    private const val MAP = 128
     private val SECRETS = Regex("""(\d+)/(\d+) Secrets""")
 
     /** Every cell of a room points at the same [TrackedRoom]; [list] holds each room once. */
@@ -116,6 +117,7 @@ object RoomTracker {
     fun rooms(): List<TrackedRoom> = list
 
     fun reset() {
+        DoorTracker.reset()
         byCell.clear()
         list.clear()
         named.clear()
@@ -166,8 +168,23 @@ object RoomTracker {
         }
         // Whoever looked into a room and left before the map showed it was there all the same.
         if (early.isNotEmpty()) for (cell in early.keys.toList()) if (cell !in byCell) discover(map, cell)
+        layout(map)
         for (room in list) {
             if (!room.allSecrets) readCheckmark(map, room)
+        }
+    }
+
+    /** The doors, and the rooms that are open without anybody having been seen in them: before a late join, say. */
+    private fun layout(map: MapItemSavedData) {
+        val entrance = DungeonSession.mapEntrance ?: return
+        val physical = DungeonSession.physicalEntrance ?: return
+        val size = DungeonSession.mapRoomSize
+        DoorTracker.sample(entrance, size, DungeonSession.runTicks) { x, z -> DungeonMapReader.colorAt(map, x, z) }
+        val step = size + DungeonGrid.MAP_GAP
+        for (z in entrance.z % step..MAP - size step step) for (x in entrance.x % step..MAP - size step step) {
+            if (RoomType.fromColor(DungeonMapReader.colorAt(map, x, z)) == null) continue
+            val cell = DungeonGrid.mapToPhysicalRoom(entrance, size, physical, Pos(x, z))
+            if (cell !in byCell) discover(map, cell)
         }
     }
 
@@ -185,7 +202,7 @@ object RoomTracker {
         if (green) room.green(DungeonSession.runTicks)
     }
 
-    /** Registers the room somebody just walked into, with all of its segments. */
+    /** Registers the room at [cell], with all of its segments. */
     private fun discover(map: MapItemSavedData, cell: Pos): TrackedRoom? {
         val mapEntrance = DungeonSession.mapEntrance ?: return null
         val physicalEntrance = DungeonSession.physicalEntrance ?: return null

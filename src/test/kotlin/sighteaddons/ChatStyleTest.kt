@@ -28,8 +28,12 @@ class ChatStyleTest {
                 ClearScore.Room(if (last) "Blood" else "Room $i", if (last) 0.0 else 0.75, score, mapOf((if (last) long.last() else who) to 900), secrets = 1, maxSecrets = 3, blood = last),
             )
         }
-        return RunRecord(0, "M7", true, late, 5000, self, party, rooms, blood, 10, 1000, 60, emptyMap(), emptyMap(), emptyList())
+        return RunRecord(0, "M7", true, late, 5000, self, party, rooms, blood, 10, 1000, 60, emptyMap(), emptyMap(), emptyList(), doors, listOf(Pos(-8, -200)))
     }
+
+    /** One in every wall, the outer ones too. */
+    private val doors = (0 until 6).flatMap { z -> (0 until 6).map { x -> Pos(-200 + x * 32, -200 + z * 32) } }
+        .flatMap { cell -> listOf(true, false).map { Door(cell, it, Door.Kind.entries[(cell.x and 63) / 32], if (it) 40 else null) } }
 
     /** What our own fonts really measure. Minecraft's is taken as six pixels a letter, which is its widest. */
     private val glyphs = HashMap<Int, Float>().also { out ->

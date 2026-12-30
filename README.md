@@ -19,7 +19,7 @@ clearers: how long blood took, and the grade for it.
 What that looks like is up to you. `/sa settings` has a small picture of each design, and one click
 picks it:
 
-- **Map**, the default: the dungeon in the colours of who cleared it. Point at a room for who got what.
+- **Map**, the default: the dungeon with its doors, in the colours of who cleared it. Point at a room for who got what.
 - **Table**: the scores as a ladder of colours, with a bar for each.
 - **Tiles**: a tile per player with a big score.
 - **Team bar**: the party as one bar, shared out by score. Only four lines.
@@ -32,6 +32,9 @@ picks it:
 class.
 
 - Pick a player, and the map shows what they got in each room and how long they were in it.
+- Every door is where it was. Wither doors have black posts, the blood door red ones, and in the replay they
+  stay shut until they were opened. `?` is a room nobody ever opened. Runs from before 2.0.0-dev6 only have
+  the doors somebody walked through.
 - Point at a room to see who was there, before and after the clear, and what it paid them.
 - Every room shows its secret counter as it stood at that moment, like `3/7`, and it counts up as the run
   plays. Hypixel shows that counter only to those in the room, so it is what you saw, plus a full count

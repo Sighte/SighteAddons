@@ -94,6 +94,12 @@ internal class ChatLine(private val measure: (Component) -> Float) {
         return glyphs("${CELLS + joined}", rgb).to(from + CELL)
     }
 
+    /** A door from the [cell] just drawn to the next one, or to the one below it in the next line. */
+    fun door(east: Boolean, rgb: Int): ChatLine {
+        val from = at
+        return to(from - if (east) 2 else 7).glyphs("${DOORS + if (east) 0 else 1}", rgb).to(from)
+    }
+
     /** [text] cut out of a plate, without the plate's ends. */
     fun cut(text: String, rgb: Int) = glyphs(text.uppercase().map { "${CUT + 1 + LETTERS.indexOf(it)}$TAKE_BACK" }.joinToString(""), rgb)
 
@@ -148,6 +154,7 @@ internal class ChatLine(private val measure: (Component) -> Float) {
         private const val LETTERS = "0123456789.ABCDFSKI+"
         private const val BIG_TOP = '\uE0C0'
         private const val BIG_BOTTOM = '\uE0D0'
+        private const val DOORS = '\uE0E0'
         private const val CELLS = '\uE100'
         private const val WIDEST_BIT = 6
         private const val WIDEST = 1 shl WIDEST_BIT

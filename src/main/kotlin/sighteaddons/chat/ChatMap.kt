@@ -2,6 +2,7 @@ package sighteaddons.chat
 
 import net.minecraft.network.chat.Component
 import sighteaddons.ClearScore
+import sighteaddons.Door
 import sighteaddons.DungeonGrid
 import sighteaddons.Pos
 import sighteaddons.RunRecord
@@ -15,7 +16,8 @@ import java.util.Locale
 
 /** The dungeon as a small map, each cell in the colour of whoever cleared it, and a line per player next to it. */
 internal object ChatMap {
-    private const val WIDTH = 286
+    /** Without the map itself. */
+    private const val WIDTH = 232
 
     /** The longest names are 16 characters. In a narrow chat they are what gives way, down to [NAME_MIN]. */
     private const val NAME = 108
@@ -26,16 +28,21 @@ internal object ChatMap {
     private const val OPEN = 0x353C47
     private const val NOBODY = 0x565E6B
 
+    /** A room nobody ever opened. */
+    private const val UNOPENED = 0x262C36
+    private const val DOOR = 0x8C95A3
+
     /** Where the columns end. */
     private class Columns(val score: Int, val rooms: Int, val secrets: Int, val deaths: Int)
 
     /** Null if the chat has no room for it, or the run no rooms. */
     fun lines(card: ChatCard): List<Component>? {
         val run = card.run
-        val give = (WIDTH - card.width).coerceAtLeast(0)
-        val name = NAME - give
-        if (name < NAME_MIN || run.rooms.all { it.cells.isEmpty() }) return null
+        if (run.rooms.all { it.cells.isEmpty() }) return null
         val map = Grid(run)
+        val give = (WIDTH + map.columns * ChatLine.CELL - card.width).coerceAtLeast(0)
+        val name = NAME - give
+        if (name < NAME_MIN) return null
         val left = map.columns * ChatLine.CELL + MARGIN
         val at = Columns(left + 24, left + 168 - give, left + 198 - give, left + 220 - give)
         val rows = run.clearers + listOfNotNull(run.camp)
@@ -75,12 +82,14 @@ internal object ChatMap {
     /** The run's rooms on the dungeon's grid, cut to the part that has any. */
     private class Grid(private val run: RunRecord) {
         private val at = run.rooms.flatMap { room -> room.cells.map { it to room } }.toMap()
-        private val west = at.keys.minOf { it.x }
-        private val north = at.keys.minOf { it.z }
+        private val cells = at.keys + run.unopened
+        private val west = cells.minOf { it.x }
+        private val north = cells.minOf { it.z }
+        private val doors = run.doors.associateBy { it.cell to it.east }
         private val owners = owners(run)
         private val hovers = HashMap<RunRecord.Room, Component>()
-        val columns = (at.keys.maxOf { it.x } - west) / DungeonGrid.ROOM_SIZE + 1
-        val rows = (at.keys.maxOf { it.z } - north) / DungeonGrid.ROOM_SIZE + 1
+        val columns = (cells.maxOf { it.x } - west) / DungeonGrid.ROOM_SIZE + 1
+        val rows = (cells.maxOf { it.z } - north) / DungeonGrid.ROOM_SIZE + 1
 
         fun draw(line: ChatLine, row: Int) {
             if (row >= rows) return
@@ -88,7 +97,8 @@ internal object ChatMap {
                 val cell = Pos(west + column * DungeonGrid.ROOM_SIZE, north + row * DungeonGrid.ROOM_SIZE)
                 val room = at[cell]
                 if (room == null) {
-                    line.cell(0, GROUND)
+                    line.cell(0, if (cell in cells) UNOPENED else GROUND)
+                    doors(line, cell)
                     continue
                 }
                 fun joined(dx: Int, dz: Int) = at[Pos(cell.x + dx * DungeonGrid.ROOM_SIZE, cell.z + dz * DungeonGrid.ROOM_SIZE)] === room
@@ -98,6 +108,15 @@ internal object ChatMap {
                 val mask = sides.foldIndexed(0) { bit, all, open -> if (open) all or (1 shl bit) else all }
                 val colour = owners[cell]?.let(RunSummary::classColour) ?: if (room.score.cleared || room.preCleared || room.score.worth <= 0.0) NOBODY else OPEN
                 line.part(hovers.getOrPut(room) { hover(room) }, ChatCard.OPEN_MAP) { cell(mask, colour) }
+                doors(line, cell)
+            }
+        }
+
+        /** A shut one, which nobody went through, is as dark as the room behind it. */
+        private fun doors(line: ChatLine, cell: Pos) {
+            for (east in listOf(true, false)) {
+                val door = doors[cell to east] ?: continue
+                line.door(east, if (door.openedAt == null) OPEN else if (door.kind == Door.Kind.BLOOD) RunSummary.RED else DOOR)
             }
         }
 
