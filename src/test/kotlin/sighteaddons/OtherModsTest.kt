@@ -95,6 +95,31 @@ class OtherModsTest {
         assertFalse(OtherMods.waiting(setOf("ADM")))
     }
 
+    /** Two runs as they were logged on Hypixel, with the names replaced. */
+    @Test
+    fun `takes ADM's counts of real runs`() {
+        val five = setOf("P1", "P2", "P3", "P4", "P5")
+        fun play(total: Int, vararg lines: String): Map<String, Int> {
+            OtherMods.begin()
+            for (line in lines) assertEquals("ADM", OtherMods.parse(line, own = true)?.mod)
+            for (line in lines) OtherMods.onLine(line, five, total, own = true)
+            repeat(20) { OtherMods.waiting(setOf("ADM")) }
+            assertFalse(OtherMods.waiting(setOf("ADM")), "ADM has spoken, nothing is left to wait for")
+            return OtherMods.settled(OtherMods.counts(), total)
+        }
+        assertEquals(
+            mapOf("P1" to 16, "P2" to 7, "P3" to 8, "P4" to 9, "P5" to 5),
+            play(46, "[ADM] P1: 6-7 16 secrets", "[ADM] P2: 3-4 7 secrets", "[ADM] P3: 2-8 8 secrets", "[ADM] P4: 1-6 9 secrets", "[ADM] P5: 0-6 5 secrets"),
+        )
+        // Seven of the party's 43 are missing, and P3 was alone in the rooms that had them: that zero is none.
+        val known = play(43, "[ADM] P1: 5-5 15 secrets", "[ADM] P2: 3-3 11 secrets", "[ADM] P3: 1-6 0 secrets", "[ADM] P4: 4-10 7 secrets", "[ADM] P5: 0-6 3 secrets")
+        assertEquals(mapOf("P1" to 15, "P2" to 11, "P4" to 7, "P5" to 3), known)
+        val rows = ClearScore.rows(ClearScore.Run(five.map { ClearScore.Player(it, "Archer") }, emptyList(), null, 43, known)).associateBy { it.name }
+        assertEquals(7.0, rows.getValue("P3").secrets)
+        assertFalse(rows.getValue("P3").secretsExact)
+        assertEquals(15.0, rows.getValue("P1").secrets)
+    }
+
     private val party = setOf("Sighte", "Other_1", "Mage99")
     private fun any(line: String, heading: Boolean = false) = OtherMods.anyCounts(line, party, "Sighte", heading)
 

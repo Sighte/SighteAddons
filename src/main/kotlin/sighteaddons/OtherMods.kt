@@ -28,15 +28,18 @@ internal object OtherMods {
     /** Whoever printed a line in a wording this mod does not know. */
     private const val ANY = "another mod"
 
+    private const val ADM_TAG = """(?:\[(?:ADM|EC)] )?"""
+
     private val FAILED = listOf(
-        Format("ADM", """(?<name>\w{1,16}): (?:(?:\d+-\d+ )?\? secrets(?: \d+ deaths?)?|\?)""", ownOnly = true),
+        Format("ADM", ADM_TAG + """(?<name>\w{1,16}): (?:(?:\d+-\d+ )?\? secrets?(?: \d+ deaths?)?|\?)""", ownOnly = true),
         Format("Odin", """Odin » (?<name>\w{1,16}) -> Failed to get secrets"""),
         Format("NoammAddons", """\[(?:NA|Noamm)] (?<name>\w{1,16}): (?:\d+-)?\d+ Rooms \| \? Secrets?(?: \| \d+ Deaths?)?"""),
     )
 
     private val FORMATS = listOf(
-        // `3-5` are the rooms cleared alone and all of them. The shorter line is its "Secret Totals" mode.
-        Format("ADM", """(?<name>\w{1,16}): (?:\d+-\d+ )?(?<secrets>\d+) secrets(?: \d+ deaths?)?""", ownOnly = true),
+        // `[ADM] Name: 3-5 12 secrets` as it is played with; its source has the tag on a headline of its own.
+        // `3-5` are the rooms cleared alone and all of them, and are left out in its "Secret Totals" mode.
+        Format("ADM", ADM_TAG + """(?<name>\w{1,16}): (?:\d+-\d+ )?(?<secrets>\d+) secrets?(?: \d+ deaths?)?""", ownOnly = true),
         Format("NoammAddons", """\[(?:NA|Noamm)] (?<name>\w{1,16}): (?:\d+-)?\d+ Rooms \| (?<secrets>\d+) Secrets?(?: \| \d+ Deaths?)?"""),
         Format("Stella", """\| (?<name>\w{1,16}) cleared \d+-\d+ rooms \| (?<secrets>\d+) secrets \| \d+ deaths"""),
         Format("BetterMap", """\[BM] (?<name>\w{1,16}) cleared \d+-\d+ rooms \| (?<secrets>\d+) secrets \| \d+ deaths"""),
@@ -179,7 +182,7 @@ internal object OtherMods {
 
     internal fun parse(text: String, own: Boolean = false): Line? {
         val line = text.trim()
-        if (!line.contains("ecrets") && !line.endsWith(": ?")) return null
+        if (!line.contains("ecret") && !line.endsWith(": ?")) return null
         for (format in FORMATS) {
             if (format.ownOnly && !own) continue
             val match = format.regex.matchEntire(line) ?: continue
