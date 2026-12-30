@@ -204,7 +204,7 @@ class RunTest {
     }
 
     private fun row(cls: String, score: Double?, camper: Boolean = false, blood: Double? = null, rooms: Int = 2) = ClearScore.Row(
-        "Sighte", cls, score, List(rooms) { ClearScore.RoomShare("Room $it", 1.0, 0.75) }, 13.6, false, 1, camper, camper && cls == "Mage", blood,
+        "Sighte", cls, score, List(rooms) { ClearScore.RoomShare("Room $it", 1.0, 0.75) }, 13.6, false, true, 1, camper, camper && cls == "Mage", blood,
     )
 
     @Test

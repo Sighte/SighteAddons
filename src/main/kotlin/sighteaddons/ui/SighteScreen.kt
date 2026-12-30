@@ -42,7 +42,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private val settings = listOf(
         Setting("Run summary", "Print everybody's score in chat when a run ends", { Config.summary }, { Config.summary = it }),
-        Setting("Secrets from other mods", "Take the counts that ADM, NoammAddons, Odin and others print after a run. Without one it is a ?", { Config.otherMods }, { Config.otherMods = it }),
+        Setting("Secrets from other mods", "Take the counts that ADM, NoammAddons, Odin and others print after a run. Without them it is an estimate, marked ~", { Config.otherMods }, { Config.otherMods = it }),
         Setting("Reduce motion", "Show changes at once instead of moving them", { Config.reduceMotion }, {
             Config.reduceMotion = it
             Motion.reduceMotion = it
@@ -341,7 +341,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             lines.add(Line("Blood camp", row.bloodSeconds?.let { "%.1fs".format(Locale.ROOT, it) } ?: NOTHING, "", row.score?.let(::points) ?: NOTHING))
         } else {
             row.bloodSeconds?.let { lines.add(Line("Blood camp", "%.1fs".format(Locale.ROOT, it), "", points(BloodCamp.points(it)))) }
-            val sure = if (row.secrets == null) "Secrets, no mod printed a count" else if (row.secretsExact) "Secrets" else "Secrets, what the others left"
+            val sure = if (row.secrets == null) "Secrets, no mod printed a count" else if (row.secretsExact) "Secrets" else if (row.secretsGuessed) "Secrets, estimated" else "Secrets, what the others left"
             lines.add(Line(sure, "", RunSummary.count(row), row.secrets?.let { points(it * ClearScore.SECRET) } ?: NOTHING))
             if (row.crypts > 0.0) lines.add(Line("Crypts", "", "%.1f".format(Locale.ROOT, row.crypts), points(row.crypts * ClearScore.SECRET)))
         }

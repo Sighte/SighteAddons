@@ -61,10 +61,10 @@ The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are l
   done a while after the last move, so leaving early costs nothing and walking in afterwards earns
   nothing. Chat names the solver of Quiz, Tic Tac Toe and Three Weirdos; for the others it is whoever
   stayed longest, with those who were there at the same time;
-- 0.25 per secret, where another mod knows the count;
+- 0.25 per secret, as another mod counted them or else estimated;
 - 0.25 for each of the run's first five crypts, by who stood there when it broke.
 
-The Mage on the way to blood is left out of all of it, so nobody loses points by clearing next to them.
+The Mage on the way to blood is left out of rooms and crypts, so nobody loses points by clearing next to them.
 
 | Room | Worth |
 |---|---|
@@ -99,8 +99,13 @@ If somebody else camps, they get those points on top of their rooms and the Mage
 (Secrets Counter), Stella, Devonian, Frost, BetterMap and Skyblocker look them up and print them into your
 chat after a run. This mod takes those numbers as they are and holds its summary back for them, 12 seconds
 at most. A mod that is not in this list works too, if its line names the player and the secrets. If exactly
-one player is left out, as Odin does with you, they get the rest of the party's total, marked `~`. Nothing
-is guessed: without a count it says `?`, and secrets do not enter the score.
+one player is left out, as Odin does with you, they get the rest of the party's total, marked `~`.
+
+A real count always wins. Only players without one, or everybody if no such mod is there, get an estimate,
+marked `~` as well: each room's secrets go to those who were in it, mostly to whoever stayed longest and
+mainly for the time after it was cleared. In three runs that ADM counted, it was off by 0.4 to 1.1 secrets
+per player. The same goes for a zero that cannot be: Hypixel's answers sometimes come too early, and then the
+counts do not fit the party's total.
 
 ## What leaves your machine
 

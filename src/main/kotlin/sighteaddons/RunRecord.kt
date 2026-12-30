@@ -62,7 +62,9 @@ class RunRecord(
 
     val doors by lazy { seenDoors ?: Door.walked(rooms, tracks.values) }
 
-    val rows by lazy { ClearScore.rows(ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late)) }
+    internal fun asScored() = ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late)
+
+    val rows by lazy { ClearScore.rows(asScored()) }
     val clearers get() = rows.filterNot { it.campOnly }
     val camp get() = rows.firstOrNull { it.campOnly }
 

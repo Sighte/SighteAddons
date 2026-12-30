@@ -64,7 +64,7 @@ object RunSummary {
         since++
         if (corrected && !OtherMods.waiting(emptySet())) {
             corrected = false
-            val known = OtherMods.settled(OtherMods.counts(), run.floorSecrets)
+            val known = OtherMods.settled(OtherMods.counts(), run.floorSecrets, ClearScore.guess(run.asScored()))
             if (known != run.knownSecrets) {
                 val better = run.withSecrets(known)
                 RunStore.replace(run, better)
@@ -96,7 +96,8 @@ object RunSummary {
         val own = said != null || (local && !CHANNEL.containsMatchIn(text))
         val new = OtherMods.onLine(said ?: text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets, own, self)
         if (new) corrected = true
-        val telling = own && (text.contains("secret", ignoreCase = true) || party.any { it in text })
+        // What the player tells the party is nobody's business, unless it is a count.
+        val telling = own && (text.contains("secret", ignoreCase = true) || (said == null && party.any { it in text }))
         if (!left && (new || telling)) {
             RunLog.event("mod_chat", "after" to if (run == null) waited else waited + since, "used" to new, "line" to party.fold(text.take(200)) { line, name -> line.replace(name, RunLog.alias(name)) })
         }
@@ -132,7 +133,7 @@ object RunSummary {
     fun score(finished: Boolean = true): RunRecord {
         val members = PartyTracker.members().filter { it.dungeonClass.isNotEmpty() }
         // Only a finished run has any: before that they are still the last one's.
-        val known = if (finished && Config.otherMods && ending) OtherMods.settled(OtherMods.counts(), PartyTracker.floorSecrets) else emptyMap()
+        val counted = finished && Config.otherMods && ending
         // Tracking ends at the boss. A death in there says nothing about the clear.
         val end = members.maxOfOrNull { it.seenAt } ?: 0
         val deaths = PartyTracker.deaths().toList()
@@ -141,7 +142,7 @@ object RunSummary {
         val size = DungeonSession.mapRoomSize
         // Whoever joins late does not hear the door open, but sees the room behind it.
         val bloodAt = BloodCamp.openedAt ?: if (DungeonSession.late && RoomTracker.rooms().any { it.type == RoomType.BLOOD }) 0 else null
-        return RunRecord(
+        val run = RunRecord(
             startedAt = System.currentTimeMillis() - (DungeonSession.runTicks + waited.coerceAtLeast(0)) * 50L,
             floor = DungeonSession.floor ?: "?",
             finished = finished,
@@ -154,12 +155,13 @@ object RunSummary {
             bloodOpenAt = BloodCamp.openedAt,
             bloodDoneAt = BloodCamp.doneAt,
             floorSecrets = PartyTracker.floorSecrets,
-            knownSecrets = known,
+            knownSecrets = emptyMap(),
             tracks = members.associate { it.name to it.track.snapshot() },
             deaths = deaths,
             seenDoors = if (entrance == null || physical == null) null else DoorTracker.doors(entrance, size, physical, bloodAt),
             unopened = if (entrance == null || physical == null) emptyList() else DoorTracker.unopened(entrance, size, physical),
         )
+        return if (counted) run.withSecrets(OtherMods.settled(OtherMods.counts(), run.floorSecrets, ClearScore.guess(run.asScored()))) else run
     }
 
     private fun log(result: RunRecord) {
@@ -174,10 +176,11 @@ object RunSummary {
                 "before" to RunLog.aliased(room.before), "after" to RunLog.aliased(room.after),
             )
         }
+        val guess = ClearScore.guess(result.asScored())
         for (row in result.rows) {
             RunLog.event(
                 "result_player", "player" to RunLog.alias(row.name), "class" to row.dungeonClass, "score" to row.score,
-                "rooms" to row.rooms.size, "secrets" to row.secrets, "secretsExact" to row.secretsExact,
+                "rooms" to row.rooms.size, "secrets" to row.secrets, "secretsExact" to row.secretsExact, "estimate" to guess[row.name],
                 "camper" to row.camper, "bloodSeconds" to row.bloodSeconds, "deaths" to row.deaths,
             )
         }
@@ -192,7 +195,7 @@ object RunSummary {
     fun secrets(row: ClearScore.Row): String =
         "${count(row)} secrets"
 
-    /** `14`, `~14` for what the others left over, and `?` when no mod had a count. */
+    /** `14` as another mod counted, `~14` worked out or estimated, and `?` with nothing to go by. */
     fun count(row: ClearScore.Row): String = row.secrets?.let { (if (row.secretsExact) "" else "~") + Math.round(it) } ?: "?"
 
     /** `8 rooms · 14 secrets`; for the Mage what the camp took. */
@@ -313,7 +316,7 @@ object RunSummary {
         }
         if (row.rooms.size > HOVER_ROOMS) out.append(plain("\n+${row.rooms.size - HOVER_ROOMS} more", GREY))
         out.append(plain("\n%.2f  ".format(Locale.ROOT, (row.secrets ?: 0.0) * ClearScore.SECRET), 0xFFFFFF)).append(plain(secrets(row), 0xD1D1D6))
-        if (row.secrets == null) out.append(plain("  no mod printed a count", GREY)) else if (!row.secretsExact) out.append(plain("  what the others left", GREY))
+        if (row.secrets == null) out.append(plain("  no mod printed a count", GREY)) else if (!row.secretsExact) out.append(plain(if (row.secretsGuessed) "  estimated" else "  what the others left", GREY))
         if (row.crypts > 0.0) out.append(plain("\n%.2f  ".format(Locale.ROOT, row.crypts * ClearScore.SECRET), 0xFFFFFF)).append(plain("crypts", 0xD1D1D6))
         row.bloodSeconds?.let { out.append(plain("\n%.2f  ".format(Locale.ROOT, BloodCamp.points(it)), 0xFFFFFF)).append(plain("%.1fs blood camp".format(Locale.ROOT, it), 0xD1D1D6)) }
         return out.append(deaths(row))

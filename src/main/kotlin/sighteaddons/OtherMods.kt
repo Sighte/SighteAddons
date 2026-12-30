@@ -170,13 +170,24 @@ internal object OtherMods {
 
     /**
      * The [counts] held against the run's own [total]. They stand as the mods gave them, with one exception:
-     * a zero while a good part of the total is missing is a lookup that came too early, not a count.
+     * a zero while a good part of the total is missing is a lookup that came too early, not a count. The same
+     * goes for one among counts that add up to more than the total, so some of them have to be wrong, if by
+     * the [guess] that player did find some.
      */
-    fun settled(counts: Map<String, Int>, total: Int?): Map<String, Int> =
-        if (total != null && counts.values.sum() >= total - LATE) counts.toMap() else counts.filterValues { it > 0 }
+    fun settled(counts: Map<String, Int>, total: Int?, guess: Map<String, Double> = emptyMap()): Map<String, Int> {
+        val sum = counts.values.sum()
+        return when {
+            total == null || sum < total - LATE -> counts.filterValues { it > 0 }
+            sum > total + LATE -> counts.filter { (name, count) -> count > 0 || (guess[name] ?: 0.0) < DOUBT }
+            else -> counts.toMap()
+        }
+    }
+
+    /** A zero is not believed of somebody who most likely found this many. */
+    private const val DOUBT = 3.0
 
     /** Secrets the tab list may still have been missing when the run ended. */
-    private const val LATE = 2
+    internal const val LATE = 2
     private const val QUIET_TICKS = 10
     private const val MOST = 150
 
