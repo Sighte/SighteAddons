@@ -77,6 +77,24 @@ class OtherModsTest {
         assertEquals(mapOf("A" to 5, "B" to 4), OtherMods.settled(mapOf("A" to 5, "B" to 4), 30))
     }
 
+    /** From ADM's own source, `ClearBreakdown.kt`: both of its modes, and Hypixel not answering. */
+    @Test
+    fun `reads what ADM prints`() {
+        fun read(text: String) = OtherMods.parse(text, own = true)?.let { Triple(it.mod, it.player, it.secrets) }
+        assertEquals(Triple("ADM", "Sighte", 12), read("Sighte: 3-5 12 secrets 1 death"))
+        assertEquals(Triple("ADM", "Sighte", 1), read("Sighte: 0-0 1 secrets"))
+        assertEquals(Triple("ADM", "Sighte", 12), read("Sighte: 12 secrets"))
+        assertEquals(Triple("ADM", "Sighte", null), read("Sighte: 3-5 ? secrets 2 deaths"))
+        assertEquals(Triple("ADM", "Sighte", null), read("Sighte: ?"))
+        // The same words from the server are somebody talking.
+        assertNull(OtherMods.parse("Sighte: 3-5 12 secrets 1 death"))
+        assertFalse(OtherMods.onLine("Sighte: 12 secrets", party, 40))
+        for (line in listOf("[EC] Clear Breakdown", "Sighte: 3-5 12 secrets 1 death", "Other_1: 2-4 ? secrets 1 death", "Mage99: 0-1 3 secrets")) OtherMods.onLine(line, party, 40, own = true)
+        assertEquals(mapOf("Sighte" to 12, "Mage99" to 3), OtherMods.counts())
+        repeat(20) { OtherMods.waiting(setOf("ADM")) }
+        assertFalse(OtherMods.waiting(setOf("ADM")))
+    }
+
     private val party = setOf("Sighte", "Other_1", "Mage99")
     private fun any(line: String, heading: Boolean = false) = OtherMods.anyCounts(line, party, "Sighte", heading)
 
@@ -95,7 +113,7 @@ class OtherModsTest {
 
     @Test
     fun `a name and a number are not enough`() {
-        for (line in listOf("Sighte: 12", "Sighte died 3 times", "Failed to get secrets for Sighte. Error: HTTP 429", "Stranger: 12 secrets", "Sighte 5 rooms 3.4 secrets/min", "Sighte5: 12 secrets")) {
+        for (line in listOf("Sighte: 12", "Sighte died 3 times", "Failed to get secrets for Sighte. Error: HTTP 429", "Stranger: 12 secrets", "Sighte 3 rooms, ? secrets 1 death", "Sighte 5 rooms 3.4 secrets/min", "Sighte5: 12 secrets")) {
             assertEquals(emptyMap<String, Int>(), any(line), line)
         }
     }
@@ -107,7 +125,7 @@ class OtherModsTest {
         assertTrue(OtherMods.onLine(line, party, 40, own = true))
         assertEquals(mapOf("Sighte" to 12, "Other_1" to 9), OtherMods.counts())
         assertTrue(OtherMods.onLine("Odin » Sighte -> 10 Secrets", party, 40))
-        assertFalse(OtherMods.onLine("Sighte: 14 secrets", party, 40, own = true))
+        assertFalse(OtherMods.onLine("Sighte found 14 secrets", party, 40, own = true))
         assertEquals(mapOf("Sighte" to 10, "Other_1" to 9), OtherMods.counts())
     }
 

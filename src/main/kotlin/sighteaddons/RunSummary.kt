@@ -91,15 +91,18 @@ object RunSummary {
         val party = run?.players?.map { it.name } ?: PartyTracker.members().map { it.name }
         val self = run?.self ?: PartyTracker.self
         // Some mods tell the party instead. What this client's own player sends there is as good.
-        val said = if (local) null else OWN_WORDS.matchEntire(text)?.takeIf { it.groupValues[1] == self }?.groupValues?.get(2)
-        val new = OtherMods.onLine(said ?: text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets, local || said != null, self)
+        val said = OWN_WORDS.matchEntire(text)?.takeIf { it.groupValues[1] == self }?.groupValues?.get(2)
+        // ADM relays what others say in its own party chat, and that is as good as anybody's word.
+        val own = said != null || (local && !CHANNEL.containsMatchIn(text))
+        val new = OtherMods.onLine(said ?: text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets, own, self)
         if (new) corrected = true
-        val telling = (local || said != null) && (text.contains("secret", ignoreCase = true) || party.any { it in text })
+        val telling = own && (text.contains("secret", ignoreCase = true) || party.any { it in text })
         if (!left && (new || telling)) {
             RunLog.event("mod_chat", "after" to if (run == null) waited else waited + since, "used" to new, "line" to party.fold(text.take(200)) { line, name -> line.replace(name, RunLog.alias(name)) })
         }
     }
 
+    private val CHANNEL = Regex("""^(?:Party|Guild|Officer|Co-op) > |^(?:From|To) """)
     private val OWN_WORDS = Regex("""Party > (?:\[[^]]+] )*(\w{1,16})(?: \S)?: (.*)""")
 
     /** Scores the run now and prints it. Also called when the player leaves while it is still waiting. */

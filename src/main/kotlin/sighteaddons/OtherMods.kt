@@ -18,22 +18,25 @@ internal object OtherMods {
     /** [secrets] is null when the mod says that its own lookup failed. */
     class Line(val mod: String, val player: String, val secrets: Int?)
 
-    private class Format(val mod: String, pattern: String) {
+    private class Format(val mod: String, pattern: String, /** Anybody could type this into chat, so it has to come from this client. */ val ownOnly: Boolean = false) {
         val regex = Regex(pattern)
     }
 
     /** The mods by their id, as far as they are worth waiting for. */
-    private val IDS = mapOf("odin" to "Odin", "noammaddons" to "NoammAddons", "stella" to "Stella", "devonian" to "Devonian", "frost" to "Frost", "adm" to ANY, "engineerclient" to ANY)
+    private val IDS = mapOf("odin" to "Odin", "noammaddons" to "NoammAddons", "stella" to "Stella", "devonian" to "Devonian", "frost" to "Frost", "engineerclient" to "ADM", "adm" to "ADM")
 
-    /** Whoever printed a line in a wording of its own. ADM is the one known to. */
-    private const val ANY = "ADM"
+    /** Whoever printed a line in a wording this mod does not know. */
+    private const val ANY = "another mod"
 
     private val FAILED = listOf(
+        Format("ADM", """(?<name>\w{1,16}): (?:(?:\d+-\d+ )?\? secrets(?: \d+ deaths?)?|\?)""", ownOnly = true),
         Format("Odin", """Odin » (?<name>\w{1,16}) -> Failed to get secrets"""),
         Format("NoammAddons", """\[(?:NA|Noamm)] (?<name>\w{1,16}): (?:\d+-)?\d+ Rooms \| \? Secrets?(?: \| \d+ Deaths?)?"""),
     )
 
     private val FORMATS = listOf(
+        // `3-5` are the rooms cleared alone and all of them. The shorter line is its "Secret Totals" mode.
+        Format("ADM", """(?<name>\w{1,16}): (?:\d+-\d+ )?(?<secrets>\d+) secrets(?: \d+ deaths?)?""", ownOnly = true),
         Format("NoammAddons", """\[(?:NA|Noamm)] (?<name>\w{1,16}): (?:\d+-)?\d+ Rooms \| (?<secrets>\d+) Secrets?(?: \| \d+ Deaths?)?"""),
         Format("Stella", """\| (?<name>\w{1,16}) cleared \d+-\d+ rooms \| (?<secrets>\d+) secrets \| \d+ deaths"""),
         Format("BetterMap", """\[BM] (?<name>\w{1,16}) cleared \d+-\d+ rooms \| (?<secrets>\d+) secrets \| \d+ deaths"""),
@@ -89,7 +92,7 @@ internal object OtherMods {
      * brought a new count.
      */
     fun onLine(text: String, party: Set<String>, total: Int?, own: Boolean = false, self: String? = null): Boolean {
-        val line = parse(text)
+        val line = parse(text, own)
         if (line != null) {
             if (line.player !in party) return false
             heard(line.mod)
@@ -157,7 +160,7 @@ internal object OtherMods {
     private val COUNT_FIRST = Regex(NUMBER + """(?:\s*/\s*\d+)?[\sx(]*secrets?\b(?!\s*(?:/|per\b|average|avg))""", RegexOption.IGNORE_CASE)
 
     /** `Secrets: 12`. */
-    private val COUNT_AFTER = Regex("""\bsecrets?(?: found)?\s*[:=»>-]?\s*""" + NUMBER + """(?![\d.])""", RegexOption.IGNORE_CASE)
+    private val COUNT_AFTER = Regex("""\bsecrets?(?: found)?\s*[:=»>-]?\s*""" + NUMBER + """(?![\d.]|\s*(?:deaths?|rooms?|crypts?|clears?)\b)""", RegexOption.IGNORE_CASE)
 
     /** Nothing but a number after the name, a class in brackets aside. */
     private val JUST_COUNT = Regex("""\s*(?:\([^)\d]*\)|\[[^]\d]*])?[^\w\d]*""" + NUMBER + """[^\w]*""")
@@ -174,15 +177,17 @@ internal object OtherMods {
     private const val QUIET_TICKS = 10
     private const val MOST = 150
 
-    internal fun parse(text: String): Line? {
+    internal fun parse(text: String, own: Boolean = false): Line? {
         val line = text.trim()
-        if (!line.contains("ecrets")) return null
+        if (!line.contains("ecrets") && !line.endsWith(": ?")) return null
         for (format in FORMATS) {
+            if (format.ownOnly && !own) continue
             val match = format.regex.matchEntire(line) ?: continue
             val secrets = match.groups["secrets"]!!.value.toIntOrNull() ?: return null
             return Line(format.mod, match.groups["name"]!!.value, secrets)
         }
         for (format in FAILED) {
+            if (format.ownOnly && !own) continue
             val match = format.regex.matchEntire(line) ?: continue
             return Line(format.mod, match.groups["name"]!!.value, null)
         }
