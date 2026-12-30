@@ -22,7 +22,7 @@ internal class ChatCard(val run: RunRecord, val width: Int, private val measure:
 
     fun score(row: ClearScore.Row) = RunSummary.score(row.score)
 
-    fun secrets(row: ClearScore.Row) = (if (row.secretsExact) "" else "~") + Math.round(row.secrets)
+    fun secrets(row: ClearScore.Row) = RunSummary.count(row)
 
     fun seconds(value: Double) = "%.1fs".format(Locale.ROOT, value)
 

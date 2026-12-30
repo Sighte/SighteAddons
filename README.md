@@ -57,10 +57,14 @@ The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are l
 
 - each cleared room's worth, split by how long each player was in it *before* it was cleared. Less than
   a second, or less than 15 % of the longest stay, is walking through;
-- 0.25 per secret;
+- a puzzle's worth, for whoever solved it. Blaze, Quiz, Creeper Beams and Tic Tac Toe are only marked as
+  done a while after the last move, so leaving early costs nothing and walking in afterwards earns
+  nothing. Chat names the solver of Quiz, Tic Tac Toe and Three Weirdos; for the others it is whoever
+  stayed longest, with those who were there at the same time;
+- 0.25 per secret, where another mod knows the count;
 - 0.25 for each of the run's first five crypts, by who stood there when it broke.
 
-The Mage on the way to blood is left out of all three, so nobody loses points by clearing next to them.
+The Mage on the way to blood is left out of all of it, so nobody loses points by clearing next to them.
 
 | Room | Worth |
 |---|---|
@@ -91,11 +95,12 @@ it only types the command, sending it is up to you.
 
 If somebody else camps, they get those points on top of their rooms and the Mage is scored as a clearer.
 
-**Secrets per player** are never sent by Hypixel. Odin (Secrets Counter), NoammAddons (clear info of its
-dungeon map), Stella, Devonian, Frost, BetterMap and Skyblocker look them up and print them into your
-chat after a run. This mod reads those lines and holds its summary back for them, 12 seconds at most.
-Odin leaves you out, so you get what is left of the party's total, marked `~`. Without such a mod the
-counts are an estimate from who was in which room, marked `~`, which adds up to the party's real total.
+**Secrets per player** are never sent by Hypixel. ADM, NoammAddons (clear info of its dungeon map), Odin
+(Secrets Counter), Stella, Devonian, Frost, BetterMap and Skyblocker look them up and print them into your
+chat after a run. This mod takes those numbers as they are and holds its summary back for them, 12 seconds
+at most. A mod that is not in this list works too, if its line names the player and the secrets. If exactly
+one player is left out, as Odin does with you, they get the rest of the party's total, marked `~`. Nothing
+is guessed: without a count it says `?`, and secrets do not enter the score.
 
 ## What leaves your machine
 
@@ -104,7 +109,7 @@ downloads its native renderer.
 
 **The debug file** is off by default. Switched on, each run is written to
 `config/sighteaddons/debug/run-<date>-<floor>.jsonl`, with players as `P1` to `P5`. It also keeps
-the lines about secrets that other mods print, with the party's names replaced. Sharing it is up to
+the lines about the party or about secrets that other mods print after a run, with names replaced. Sharing it is up to
 you.
 
 ## Performance

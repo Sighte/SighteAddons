@@ -42,6 +42,7 @@ object PartyTracker {
     /** `[42] [MVP+] Name (Berserk VII)`. The rank class is `[^\]]+` because of the `+`. */
     internal val TAB = Regex("""\[\d+] (?:\[[^\]]+] )*(?<name>[A-Za-z0-9_]+) (?:.+ )?\((?<cls>\S+) ?(?<lvl>[LXVI0]+)?\)""")
     private val SECRETS = Regex("""Secrets Found: (\d+)""")
+    private val SOLVED = Regex("""\s*(\w+(?: \w+)*): \[✔](?: ?\(\w*\))?\s*""")
     private val CRYPTS = Regex("""Crypts: (\d+)""")
 
     /** Chat is ahead of the tab list by up to two seconds; for that long the tab may not contradict it. */
@@ -136,6 +137,8 @@ object PartyTracker {
                 SECRETS.matchEntire(row)?.let { floorSecrets = maxOf(floorSecrets ?: 0, it.groupValues[1].toInt()) }
             } else if (row.startsWith("Crypts:")) {
                 CRYPTS.matchEntire(row)?.let { crypts = it.groupValues[1].toInt() }
+            } else if (row.contains("[✔]")) {
+                SOLVED.matchEntire(row)?.let { RoomTracker.onPuzzleDone(it.groupValues[1]) }
             }
         }
     }

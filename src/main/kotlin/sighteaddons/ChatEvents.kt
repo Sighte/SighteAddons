@@ -15,6 +15,8 @@ internal object ChatEvents {
         data class BloodOpen(val greeting: Boolean) : Event
         data object BloodDone : Event
         data object RunEnd : Event
+        /** [player] solved a part of [puzzle], or with [done] the last one. Named as in `rooms.json`. */
+        data class Solved(val puzzle: String, val player: String, val done: Boolean) : Event
     }
 
     private val DEATH = Regex("""^\s*☠ (\w{1,16}) .+ and became a ghost\.$""")
@@ -22,6 +24,11 @@ internal object ChatEvents {
     private const val BLOOD_DOOR = "The BLOOD DOOR has been opened!"
     private const val WATCHER = "[BOSS] The Watcher: "
     private const val WATCHER_DONE = "You have proven yourself. You may pass."
+
+    private const val STATUE = "[STATUE] Oruo the Omniscient: "
+    private val ANSWERED = Regex("""^(\w{1,16}) answered (Question #\d+|the final question) correctly!$""")
+    private val TIED = Regex("""^PUZZLE SOLVED! (\w{1,16}) tied Tic Tac Toe! Good job!$""")
+    private val NOT_FOOLED = Regex("""^PUZZLE SOLVED! (\w{1,16}) wasn't fooled by .+! Good job!$""")
 
     /** The headline of the results block. */
     private val RUN_END = Regex("""^\s*(?:Master Mode )?(?:The )?Catacombs - (?:Floor \w+|Entrance)\s*$""")
@@ -36,6 +43,11 @@ internal object ChatEvents {
         DEATH.matchEntire(text)?.let { return Event.Death(it.groupValues[1]) }
         REVIVED.matchEntire(text)?.let { return Event.Revived(it.groupValues[1]) }
         if (RUN_END.matches(text)) return Event.RunEnd
+        if (line.startsWith(STATUE)) {
+            return ANSWERED.matchEntire(line.substring(STATUE.length))?.let { Event.Solved("Quiz", it.groupValues[1], it.groupValues[2] == "the final question") }
+        }
+        TIED.matchEntire(line)?.let { return Event.Solved("Tic Tac Toe", it.groupValues[1], true) }
+        NOT_FOOLED.matchEntire(line)?.let { return Event.Solved("Three Weirdos", it.groupValues[1], true) }
         return null
     }
 }

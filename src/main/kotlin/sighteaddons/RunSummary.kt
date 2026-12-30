@@ -31,6 +31,9 @@ object RunSummary {
     private var corrected = false
     private var ending = false
 
+    /** Printing right now. */
+    private var speaking = false
+
     /** The debug file of that run is closed. */
     private var left = false
 
@@ -61,7 +64,7 @@ object RunSummary {
         since++
         if (corrected && !OtherMods.waiting(emptySet())) {
             corrected = false
-            val known = OtherMods.plausible(OtherMods.counts(), run.floorSecrets, run.players.size)
+            val known = OtherMods.settled(OtherMods.counts(), run.floorSecrets)
             if (known != run.knownSecrets) {
                 val better = run.withSecrets(known)
                 RunStore.replace(run, better)
@@ -83,14 +86,21 @@ object RunSummary {
     fun onOtherMod(text: String, local: Boolean = false) {
         val run = printed
         if (!Config.otherMods || (waited < 0 && run == null)) return
+        // This mod's own lines name everybody and their secrets, too.
+        if (speaking) return
         val party = run?.players?.map { it.name } ?: PartyTracker.members().map { it.name }
-        val new = OtherMods.onLine(text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets)
+        val self = run?.self ?: PartyTracker.self
+        // Some mods tell the party instead. What this client's own player sends there is as good.
+        val said = if (local) null else OWN_WORDS.matchEntire(text)?.takeIf { it.groupValues[1] == self }?.groupValues?.get(2)
+        val new = OtherMods.onLine(said ?: text, party.toSet(), if (run == null) PartyTracker.floorSecrets else run.floorSecrets, local || said != null, self)
         if (new) corrected = true
-        // In the tick of the summary the lines are its own.
-        if (!left && (run == null || since > 0) && (new || (local && text.contains("secret", ignoreCase = true)))) {
-            RunLog.event("mod_chat", "after" to if (run == null) waited else waited + since, "line" to party.fold(text.take(200)) { line, name -> line.replace(name, RunLog.alias(name)) })
+        val telling = (local || said != null) && (text.contains("secret", ignoreCase = true) || party.any { it in text })
+        if (!left && (new || telling)) {
+            RunLog.event("mod_chat", "after" to if (run == null) waited else waited + since, "used" to new, "line" to party.fold(text.take(200)) { line, name -> line.replace(name, RunLog.alias(name)) })
         }
     }
+
+    private val OWN_WORDS = Regex("""Party > (?:\[[^]]+] )*(\w{1,16})(?: \S)?: (.*)""")
 
     /** Scores the run now and prints it. Also called when the player leaves while it is still waiting. */
     fun finish() {
@@ -119,7 +129,7 @@ object RunSummary {
     fun score(finished: Boolean = true): RunRecord {
         val members = PartyTracker.members().filter { it.dungeonClass.isNotEmpty() }
         // Only a finished run has any: before that they are still the last one's.
-        val known = if (finished && Config.otherMods && ending) OtherMods.plausible(OtherMods.counts(), PartyTracker.floorSecrets, members.size) else emptyMap()
+        val known = if (finished && Config.otherMods && ending) OtherMods.settled(OtherMods.counts(), PartyTracker.floorSecrets) else emptyMap()
         // Tracking ends at the boss. A death in there says nothing about the clear.
         val end = members.maxOfOrNull { it.seenAt } ?: 0
         val deaths = PartyTracker.deaths().toList()
@@ -177,7 +187,10 @@ object RunSummary {
     fun score(value: Double?): String = value?.let { "%.1f".format(Locale.ROOT, it) } ?: "–"
 
     fun secrets(row: ClearScore.Row): String =
-        "${if (row.secretsExact) "" else "~"}${Math.round(row.secrets)} secrets"
+        "${count(row)} secrets"
+
+    /** `14`, `~14` for what the others left over, and `?` when no mod had a count. */
+    fun count(row: ClearScore.Row): String = row.secrets?.let { (if (row.secretsExact) "" else "~") + Math.round(it) } ?: "?"
 
     /** `8 rooms · 14 secrets`; for the Mage what the camp took. */
     fun detail(row: ClearScore.Row): String {
@@ -296,8 +309,8 @@ object RunSummary {
             if (room.share < 0.995) out.append(plain("  %d%%".format(Locale.ROOT, Math.round(room.share * 100)), GREY))
         }
         if (row.rooms.size > HOVER_ROOMS) out.append(plain("\n+${row.rooms.size - HOVER_ROOMS} more", GREY))
-        out.append(plain("\n%.2f  ".format(Locale.ROOT, row.secrets * ClearScore.SECRET), 0xFFFFFF)).append(plain(secrets(row), 0xD1D1D6))
-        if (!row.secretsExact) out.append(plain("  estimated", GREY))
+        out.append(plain("\n%.2f  ".format(Locale.ROOT, (row.secrets ?: 0.0) * ClearScore.SECRET), 0xFFFFFF)).append(plain(secrets(row), 0xD1D1D6))
+        if (row.secrets == null) out.append(plain("  no mod printed a count", GREY)) else if (!row.secretsExact) out.append(plain("  what the others left", GREY))
         if (row.crypts > 0.0) out.append(plain("\n%.2f  ".format(Locale.ROOT, row.crypts * ClearScore.SECRET), 0xFFFFFF)).append(plain("crypts", 0xD1D1D6))
         row.bloodSeconds?.let { out.append(plain("\n%.2f  ".format(Locale.ROOT, BloodCamp.points(it)), 0xFFFFFF)).append(plain("%.1fs blood camp".format(Locale.ROOT, it), 0xD1D1D6)) }
         return out.append(deaths(row))
@@ -320,7 +333,12 @@ object RunSummary {
 
     fun say(lines: List<Component>) {
         val chat = Minecraft.getInstance().gui.hud.chat
-        lines.forEach(chat::addClientSystemMessage)
+        speaking = true
+        try {
+            lines.forEach(chat::addClientSystemMessage)
+        } finally {
+            speaking = false
+        }
     }
 
     fun say(line: String) = say(listOf(text("Sighte Addons  ", 0xFFFFFF).append(text(line, GREY))))

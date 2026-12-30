@@ -130,6 +130,7 @@ class RunRecord(
                 add("secretsAt", JsonArray().also { counts -> room.secretsAt.forEach { counts.add(it.at); counts.add(it.found) } })
                 add("crypts", counts(room.score.crypts))
                 addProperty("blood", room.score.blood)
+                if (room.score.solvedBy.isNotEmpty()) add("solvedBy", counts(room.score.solvedBy))
             }
         })
         out.add("deaths", array(deaths) { death ->
@@ -191,6 +192,8 @@ class RunRecord(
                             maxSecrets = room["maxSecrets"].asInt,
                             crypts = room.getAsJsonObject("crypts").entrySet().associate { it.key to it.value.asDouble },
                             blood = room["blood"].asBoolean,
+                            // Runs from before 2.0.0-dev7 do not know.
+                            solvedBy = room.optional("solvedBy")?.asJsonObject?.entrySet()?.associate { it.key to it.value.asDouble }.orEmpty(),
                         ),
                         room.optional("preCleared")?.asBoolean ?: false,
                         // Runs from before 2.0.0-dev4 only know the last one.

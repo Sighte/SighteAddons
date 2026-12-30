@@ -17,6 +17,7 @@ class RunRecordTest {
         rooms = listOf(
             RunRecord.Room("NORMAL", listOf(Pos(-200, -200), Pos(-168, -200)), 300, ClearScore.Room("Melon", 1.5, true, mapOf("Arc" to 200), mapOf("Arc" to 260), 2, 7, mapOf("Arc" to 1.0)), secretsAt = listOf(RunRecord.Count(40, 0), RunRecord.Count(120, 1), RunRecord.Count(200, 2))),
             RunRecord.Room("BLOOD", listOf(Pos(-40, -40)), null, ClearScore.Room("Blood", 0.0, true, mapOf("Mag" to 800), blood = true), preCleared = true),
+            RunRecord.Room("PUZZLE", listOf(Pos(-72, -40)), 400, ClearScore.Room("Quiz", 0.0, true, mapOf("Mag" to 400, "Arc" to 80), solvedBy = mapOf("Arc" to 1.0))),
         ),
         bloodSeconds = 50.0, bloodOpenAt = 260, bloodDoneAt = 1260, floorSecrets = 8, knownSecrets = mapOf("Arc" to 8),
         tracks = mapOf("Arc" to track(Triple(0, -185.0, -185.0), Triple(4, -181.0, -185.0))),
@@ -31,6 +32,7 @@ class RunRecordTest {
         assertEquals(run.rows.map { it.name to it.score }, read.rows.map { it.name to it.score })
         assertEquals(1.5 + 0.25 + 2.0, read.rows.first().score!!, 1e-9)
         assertEquals(1260, read.clearTicks)
+        assertEquals(mapOf("Arc" to 1.0), read.rooms[2].score.solvedBy)
         assertNull(read.rooms[1].clearedAt)
         assertTrue(read.rooms[1].preCleared)
     }

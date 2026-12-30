@@ -42,7 +42,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private val settings = listOf(
         Setting("Run summary", "Print everybody's score in chat when a run ends", { Config.summary }, { Config.summary = it }),
-        Setting("Secrets from other mods", "Wait for the counts Odin, NoammAddons and others print after a run, and use those", { Config.otherMods }, { Config.otherMods = it }),
+        Setting("Secrets from other mods", "Take the counts that ADM, NoammAddons, Odin and others print after a run. Without one it is a ?", { Config.otherMods }, { Config.otherMods = it }),
         Setting("Reduce motion", "Show changes at once instead of moving them", { Config.reduceMotion }, {
             Config.reduceMotion = it
             Motion.reduceMotion = it
@@ -211,7 +211,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val grow = tween("grow", 1f, 600, Easing.ENTRANCE)
         var from = x + 11f
         val parts = listOf(
-            row.rooms.sumOf { it.points } to 1f, row.secrets * ClearScore.SECRET to 0.55f, row.crypts * ClearScore.SECRET to 0.3f,
+            row.rooms.sumOf { it.points } to 1f, (row.secrets ?: 0.0) * ClearScore.SECRET to 0.55f, row.crypts * ClearScore.SECRET to 0.3f,
         )
         for ((points, strength) in parts) {
             val length = points.toFloat() * full * grow
@@ -323,11 +323,12 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             room.secretsAt.isEmpty() && room.score.secrets == 0 -> ", ${room.score.maxSecrets} secrets, counter never seen"
             else -> ", ${room.secretsAt.lastOrNull()?.found ?: room.score.secrets} of ${room.score.maxSecrets} secrets"
         }
+        val solved = run.shares(room).keys.singleOrNull()?.takeIf { room.score.solvedBy.isNotEmpty() }?.let { ", solved by $it" }.orEmpty()
         table(room.label, "Until clear", "After", lines, x, y, w, h - 18f, scrolls = false)
         val state = when {
             room.preCleared && lines.isEmpty() -> "Already cleared, and nobody was seen in here$found"
             room.preCleared -> "Already cleared when somebody first came by$found"
-            room.clearedAt != null -> "Cleared at ${RunSummary.time(room.clearedAt)}$worth$found"
+            room.clearedAt != null -> "Cleared at ${RunSummary.time(room.clearedAt)}$solved$worth$found"
             room.score.worth <= 0.0 -> "Nothing to clear here"
             else -> "Not cleared$found"
         }
@@ -340,8 +341,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             lines.add(Line("Blood camp", row.bloodSeconds?.let { "%.1fs".format(Locale.ROOT, it) } ?: NOTHING, "", row.score?.let(::points) ?: NOTHING))
         } else {
             row.bloodSeconds?.let { lines.add(Line("Blood camp", "%.1fs".format(Locale.ROOT, it), "", points(BloodCamp.points(it)))) }
-            val sure = if (row.secretsExact) "Secrets" else "Secrets, estimated"
-            lines.add(Line(sure, "", "${Math.round(row.secrets)}", points(row.secrets * ClearScore.SECRET)))
+            val sure = if (row.secrets == null) "Secrets, no mod printed a count" else if (row.secretsExact) "Secrets" else "Secrets, what the others left"
+            lines.add(Line(sure, "", RunSummary.count(row), row.secrets?.let { points(it * ClearScore.SECRET) } ?: NOTHING))
             if (row.crypts > 0.0) lines.add(Line("Crypts", "", "%.1f".format(Locale.ROOT, row.crypts), points(row.crypts * ClearScore.SECRET)))
         }
         val visited = run.rooms.filter { (it.score.allTicks[row.name] ?: 0) >= ClearScore.MIN_TICKS || run.points(it, row.name) != null }

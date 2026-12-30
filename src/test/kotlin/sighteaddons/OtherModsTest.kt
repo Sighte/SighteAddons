@@ -29,8 +29,7 @@ class OtherModsTest {
     }
 
     @Test
-    fun `a zero that may be a failed lookup is not a count`() {
-        assertEquals(Triple("NoammAddons", "Sighte", null), read("[NA] Sighte: 6-8 Rooms | 0 Secrets"))
+    fun `a failed lookup is not a count`() {
         assertEquals(Triple("NoammAddons", "Sighte", null), read("[Noamm] Sighte: 6 Rooms | ? Secrets | 2 Deaths"))
         assertEquals(Triple("Odin", "Sighte", null), read("Odin » Sighte -> Failed to get secrets"))
         assertEquals(0, read("Odin » Sighte -> 0 Secrets")?.third)
@@ -71,11 +70,45 @@ class OtherModsTest {
     }
 
     @Test
-    fun `counts that cannot be true are not believed`() {
-        assertEquals(mapOf("A" to 10), OtherMods.plausible(mapOf("A" to 10, "B" to 0), 30, 5))
-        assertEquals(emptyMap<String, Int>(), OtherMods.plausible(mapOf("A" to 25, "B" to 10), 30, 5))
-        assertEquals(emptyMap<String, Int>(), OtherMods.plausible(mapOf("A" to 5, "B" to 4), 30, 2))
-        assertEquals(mapOf("A" to 15, "B" to 14), OtherMods.plausible(mapOf("A" to 15, "B" to 14), 30, 2))
+    fun `counts stand as they came, but a zero needs the total to be there`() {
+        assertEquals(mapOf("A" to 10), OtherMods.settled(mapOf("A" to 10, "B" to 0), 30))
+        assertEquals(mapOf("A" to 29, "B" to 0), OtherMods.settled(mapOf("A" to 29, "B" to 0), 30))
+        assertEquals(mapOf("A" to 25, "B" to 10), OtherMods.settled(mapOf("A" to 25, "B" to 10), 30))
+        assertEquals(mapOf("A" to 5, "B" to 4), OtherMods.settled(mapOf("A" to 5, "B" to 4), 30))
+    }
+
+    private val party = setOf("Sighte", "Other_1", "Mage99")
+    private fun any(line: String, heading: Boolean = false) = OtherMods.anyCounts(line, party, "Sighte", heading)
+
+    @Test
+    fun `any wording with a name and secrets`() {
+        val one = mapOf("Sighte" to 12)
+        for (line in listOf(
+            "ADM » Sighte: 12 secrets", "[ADM] Sighte found 12 secrets", "ADM > Sighte | Rooms: 5 | Secrets: 12 | Deaths: 1", "Sighte (Archer) - 5 rooms, 12 secrets, 1 death",
+            "[ADM] Sighte -> 12/50 Secrets", "Sighte Secrets Found: 12", "Secrets » Sighte 12", "Secrets: Sighte (Archer): 12", "You found 12 secrets", "12 secrets by Sighte",
+            "Sighte found 12 secrets (23,456 total)", "Sighte 5 rooms 12 secrets 3.4 secrets/min",
+        )) assertEquals(one, any(line), line)
+        assertEquals(mapOf("Sighte" to 12, "Other_1" to 9, "Mage99" to 0), any("Secrets: Sighte 12, Other_1 9, Mage99 0"))
+        assertEquals(mapOf("Sighte" to 12, "Other_1" to 9), any("Sighte: 12 secrets | Other_1: 9 secrets"))
+        assertEquals(one, any(" Sighte: 12", heading = true))
+    }
+
+    @Test
+    fun `a name and a number are not enough`() {
+        for (line in listOf("Sighte: 12", "Sighte died 3 times", "Failed to get secrets for Sighte. Error: HTTP 429", "Stranger: 12 secrets", "Sighte 5 rooms 3.4 secrets/min", "Sighte5: 12 secrets")) {
+            assertEquals(emptyMap<String, Int>(), any(line), line)
+        }
+    }
+
+    @Test
+    fun `any wording counts only from this client, and a known format beats it`() {
+        val line = "Secrets this run:\n Sighte: 12\n Other_1: 9\nScore\n Mage99: 30"
+        assertFalse(OtherMods.onLine(line, party, 40))
+        assertTrue(OtherMods.onLine(line, party, 40, own = true))
+        assertEquals(mapOf("Sighte" to 12, "Other_1" to 9), OtherMods.counts())
+        assertTrue(OtherMods.onLine("Odin » Sighte -> 10 Secrets", party, 40))
+        assertFalse(OtherMods.onLine("Sighte: 14 secrets", party, 40, own = true))
+        assertEquals(mapOf("Sighte" to 10, "Other_1" to 9), OtherMods.counts())
     }
 
     @Test
@@ -83,7 +116,7 @@ class OtherModsTest {
         val names = listOf("Me", "A", "B")
         val run = ClearScore.Run(names.map { ClearScore.Player(it, "Archer", 0) }, emptyList(), null, 40, mapOf("A" to 12, "B" to 9))
         val me = ClearScore.rows(run).first { it.name == "Me" }
-        assertEquals(19.0, me.secrets, 1e-9)
+        assertEquals(19.0, me.secrets)
         assertFalse(me.secretsExact)
     }
 }

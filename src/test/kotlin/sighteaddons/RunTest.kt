@@ -92,6 +92,88 @@ class RunTest {
         assertEquals(listOf(4, 10), room.secretsAt.map { it.found })
     }
 
+    private val spot = Pos(-40, -40)
+
+    private fun puzzle(name: String) = TrackedRoom(RoomType.PUZZLE, setOf(spot), setOf(spot)).also {
+        it.info = RoomDatabase.infoByName(name)
+        RoomTracker.add(it)
+    }
+
+    /** [who] are in the puzzle together for [ticks]. */
+    private fun TrackedRoom.stay(ticks: Int, vararg who: String) = repeat(ticks / 4) {
+        who.forEach { present(it, 4) }
+        solving(who.toList(), DungeonSession.runTicks, 4)
+    }
+
+    private fun paid(room: TrackedRoom) = ClearScore.shares(room.toScore(), null)
+
+    @Test
+    fun `whoever leaves a finished puzzle is paid in full, not who looks in afterwards`() {
+        for (name in listOf("Higher Blaze", "Lower Blaze", "Quiz", "Creeper Beams", "Tic Tac Toe")) {
+            RoomTracker.reset()
+            val room = puzzle(name)
+            room.stay(200, "A")
+            room.stay(120, "B")
+            RoomTracker.mark(room, green = false)
+            room.present("B", 400)
+            assertEquals(mapOf("A" to 1.0), paid(room), name)
+        }
+    }
+
+    @Test
+    fun `two who solve it together share it`() {
+        val room = puzzle("Creeper Beams")
+        room.stay(200, "A", "B")
+        room.stay(100, "C")
+        RoomTracker.mark(room, green = false)
+        assertEquals(mapOf("A" to 0.5, "B" to 0.5), paid(room))
+    }
+
+    @Test
+    fun `dying in a puzzle is not solving it`() {
+        PartyTracker.readRows(listOf(null, "[42] A (Archer X)"), 0)
+        val room = puzzle("Higher Blaze")
+        room.stay(200, "A")
+        PartyTracker.onDeath("A", 0)
+        room.stay(200, "B")
+        RoomTracker.mark(room, green = false)
+        assertEquals(mapOf("A" to 0.5, "B" to 0.5), paid(room))
+    }
+
+    @Test
+    fun `chat knows the solver better than the clock`() {
+        val room = puzzle("Quiz")
+        room.stay(40, "A")
+        room.stay(400, "B")
+        for (line in listOf("A answered Question #1 correctly!", "A answered Question #2 correctly!", "A answered the final question correctly!")) {
+            assertFalse(room.cleared)
+            val event = ChatEvents.parse("[STATUE] Oruo the Omniscient: $line") as ChatEvents.Event.Solved
+            RoomTracker.onSolved(event.puzzle, event.player, event.done)
+        }
+        assertTrue(room.cleared)
+        assertEquals(mapOf("A" to 1.0), paid(room))
+    }
+
+    @Test
+    fun `the tab list clears a puzzle the map no longer shows`() {
+        val room = puzzle("Lower Blaze")
+        room.stay(200, "A")
+        PartyTracker.readRows(listOf("Higher Or Lower: [✦]", "Quiz: [✔]"), 0)
+        assertFalse(room.cleared)
+        PartyTracker.readRows(listOf("Higher Or Lower: [✔] (A)"), 0)
+        assertTrue(room.cleared)
+        assertEquals(mapOf("A" to 1.0), paid(room))
+    }
+
+    @Test
+    fun `other rooms are still split by time`() {
+        val room = room("Mines", spot)
+        room.stay(100, "A")
+        room.stay(100, "B")
+        RoomTracker.mark(room, green = false)
+        assertEquals(mapOf("A" to 0.5, "B" to 0.5), paid(room))
+    }
+
     @Test
     fun `only the first five crypts of a run count`() {
         val room = room("Mines", Pos(-40, -40))
@@ -151,7 +233,7 @@ class RunTest {
     fun `the Mage has a line of their own`() {
         val text = lines(50.0)
         assertEquals("Clear Score  M7  6:04 · 2 rooms", text[0])
-        assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ~0 secrets", text[1])
+        assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ? secrets", text[1])
         assertEquals(" Blood camp Mag 50.0s  B  7.5 points ☠1", text[2])
         assertEquals(" Blood camp Mag not finished ☠1", lines(null)[2])
     }

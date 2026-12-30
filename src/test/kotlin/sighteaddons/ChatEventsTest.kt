@@ -50,6 +50,17 @@ class ChatEventsTest {
     }
 
     @Test
+    fun `reads who solved a puzzle`() {
+        assertEquals(Event.Solved("Quiz", "Sighte", false), parse("§4[STATUE] Oruo the Omniscient§f: §bSighte §fanswered Question #2 correctly!"))
+        assertEquals(Event.Solved("Quiz", "Sighte", true), parse("[STATUE] Oruo the Omniscient: Sighte answered the final question correctly!"))
+        assertEquals(Event.Solved("Tic Tac Toe", "Sighte", true), parse("PUZZLE SOLVED! Sighte tied Tic Tac Toe! Good job!"))
+        assertEquals(Event.Solved("Three Weirdos", "Sighte", true), parse("PUZZLE SOLVED! Sighte wasn't fooled by Baxter! Good job!"))
+        assertNull(parse("[STATUE] Oruo the Omniscient: Sighte chose the wrong answer! I shall never forget this moment of misrememberance."))
+        assertNull(parse("PUZZLE FAIL! Sighte lost Tic Tac Toe! Yikes!"))
+        assertNull(parse("Party > [MVP+] Troll: PUZZLE SOLVED! Troll tied Tic Tac Toe! Good job!"))
+    }
+
+    @Test
     fun `ignores ordinary chat`() {
         assertNull(parse(""))
         assertNull(parse("§9Party §8> §b[MVP§d+§b] Sighte§f: gg"))

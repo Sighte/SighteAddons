@@ -72,6 +72,43 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
         (if (cleared) after else before).merge(player, ticks, Int::plus)
     }
 
+    /** Correct answers per player, as chat told them. */
+    private val answers = HashMap<String, Int>()
+
+    /** Up to the clear: for each player, how long the others were here at the same time. */
+    private val together = HashMap<String, HashMap<String, Int>>()
+    private val lastIn = HashMap<String, Int>()
+
+    fun answered(player: String) {
+        answers.merge(player, 1, Int::plus)
+    }
+
+    /** The [players] in an unsolved puzzle right now. */
+    fun solving(players: List<String>, at: Int, ticks: Int) {
+        for (player in players) {
+            lastIn[player] = at
+            if (players.size == 1) continue
+            val others = together.getOrPut(player) { HashMap() }
+            for (other in players) if (other != player) others.merge(other, ticks, Int::plus)
+        }
+    }
+
+    /**
+     * Who solved this puzzle. Chat says so for some. The others in [LEAVABLE] are only marked as done a while
+     * after the last move, when the solver may be gone and somebody else may be looking in. So it was the one
+     * who stayed longest, with whoever was there at the same time; coming before or after them is not solving.
+     * Empty if the time spent has to decide.
+     */
+    fun solvers(): Map<String, Double> {
+        if (answers.isNotEmpty()) return answers.values.sum().toDouble().let { all -> answers.mapValues { it.value / all } }
+        if (info?.name !in LEAVABLE || before.size < 2) return emptyMap()
+        val main = before.maxBy { it.value }.key
+        // Whoever died in there did not leave because it was done.
+        val left = lastIn[main] ?: return emptyMap()
+        if (PartyTracker.deaths().any { it.player == main && it.at - left in -DEATH_TICKS..DEATH_TICKS }) return emptyMap()
+        return ClearScore.shares(before.mapValues { (name, ticks) -> if (name == main) ticks else together[main]?.get(name) ?: 0 })
+    }
+
     fun toScore(): ClearScore.Room {
         val all = HashMap(before)
         after.forEach { (name, ticks) -> all.merge(name, ticks, Int::plus) }
@@ -85,7 +122,16 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
             maxSecrets = info?.secrets ?: 0,
             crypts = cryptsBy,
             blood = type == RoomType.BLOOD,
+            solvedBy = if (cleared && !preCleared) solvers() else emptyMap(),
         )
+    }
+
+    private companion object {
+        /** Puzzles that one can walk out of before the game says they are done. */
+        val LEAVABLE = setOf("Higher Blaze", "Lower Blaze", "Quiz", "Creeper Beams", "Tic Tac Toe")
+
+        /** The tab list may take this long to tell of a death. */
+        const val DEATH_TICKS = 40
     }
 }
 
@@ -166,6 +212,11 @@ object RoomTracker {
             }
             room.present(member.name, ticks)
         }
+        for (room in list) {
+            if (room.type != RoomType.PUZZLE || room.cleared) continue
+            val here = members.filter { byCell[it.cell] === room }
+            if (here.isNotEmpty()) room.solving(here.map { it.name }, DungeonSession.runTicks, ticks)
+        }
         // Whoever looked into a room and left before the map showed it was there all the same.
         if (early.isNotEmpty()) for (cell in early.keys.toList()) if (cell !in byCell) discover(map, cell)
         layout(map)
@@ -201,6 +252,25 @@ object RoomTracker {
         }
         if (green) room.green(DungeonSession.runTicks)
     }
+
+    /** Chat named who solved a puzzle. The checkmark on the map comes later, or never if the boss is first. */
+    fun onSolved(puzzle: String, player: String, done: Boolean) {
+        val room = list.firstOrNull { it.info?.name == puzzle } ?: byCell[PartyTracker.member(player)?.cell]?.takeIf { it.type == RoomType.PUZZLE && it.info == null }
+        RunLog.event("solved", "room" to puzzle, "player" to RunLog.alias(player), "done" to done, "seen" to (room != null))
+        if (room == null) return
+        room.answered(player)
+        if (done) mark(room, green = false)
+    }
+
+    /** The tab list has a puzzle as solved, which it still shows when the map is gone. */
+    fun onPuzzleDone(tabName: String) {
+        val names = if (tabName == "Higher Or Lower") BLAZES else setOf(tabName)
+        val room = list.firstOrNull { !it.cleared && it.info?.name in names } ?: return
+        RunLog.event("tab_solved", "room" to room.label)
+        mark(room, green = false)
+    }
+
+    private val BLAZES = setOf("Higher Blaze", "Lower Blaze")
 
     /** Registers the room at [cell], with all of its segments. */
     private fun discover(map: MapItemSavedData, cell: Pos): TrackedRoom? {

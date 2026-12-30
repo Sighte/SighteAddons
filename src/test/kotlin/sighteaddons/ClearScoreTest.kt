@@ -52,8 +52,8 @@ class ClearScoreTest {
         val rows = rows(listOf(mage, archer), rooms, bloodSeconds = 52.0, floorSecrets = 8)
         assertEquals(5.7, rows["Mag"]!!.score!!, 1e-9)
         assertTrue(rows["Mag"]!!.camper)
-        // Clearing next to the Mage costs nothing: the room and its secrets are the Archer's.
-        assertEquals(2.0 + 8 * 0.25, rows["Arc"]!!.score!!, 1e-9)
+        // Clearing next to the Mage costs nothing: the room is the Archer's.
+        assertEquals(2.0, rows["Arc"]!!.score!!, 1e-9)
     }
 
     @Test
@@ -102,47 +102,36 @@ class ClearScoreTest {
         assertEquals(1.5, rows(listOf(mage, archer), rooms)["Arc"]!!.score!!, 1e-9)
     }
 
+    private val pair = listOf(Room("A", 1.0, true, mapOf("Arc" to 300, "Hea" to 300), secrets = 6, maxSecrets = 8))
+
     @Test
-    fun `estimated secrets add up to the floor's total`() {
-        val run = Run(
-            listOf(archer, healer),
-            listOf(Room("A", 1.0, true, mapOf("Arc" to 300), secrets = 3), Room("B", 1.0, true, mapOf("Hea" to 300), secrets = 1)),
-            null, 20, emptyMap(),
-        )
-        assertEquals(mapOf("Arc" to 15.0, "Hea" to 5.0), ClearScore.secrets(run))
+    fun `nobody is given secrets by guessing`() {
+        val rows = rows(listOf(archer, healer), pair, floorSecrets = 20)
+        assertNull(rows["Arc"]!!.secrets)
+        assertEquals(0.5, rows["Arc"]!!.score!!, 1e-9)
+        val three = rows(listOf(archer, healer, mage), pair, floorSecrets = 20, known = mapOf("Arc" to 13))
+        assertEquals(13.0, three["Arc"]!!.secrets)
+        assertNull(three["Hea"]!!.secrets)
+        assertNull(three["Mag"]!!.secrets)
     }
 
     @Test
-    fun `secrets without a counter go to rooms that had some to give`() {
-        val run = Run(
-            listOf(archer, healer),
-            listOf(
-                Room("Seen", 1.0, true, mapOf("Arc" to 300), secrets = 4, maxSecrets = 4),
-                Room("Unseen", 1.0, true, mapOf("Hea" to 300), secrets = 0, maxSecrets = 8),
-                Room("Empty", 1.0, true, mapOf("Hea" to 300)),
-            ),
-            null, 10, emptyMap(),
-        )
-        assertEquals(mapOf("Arc" to 4.0, "Hea" to 6.0), ClearScore.secrets(run))
-    }
-
-    @Test
-    fun `known secrets stand and the rest is shared`() {
-        val rooms = listOf(Room("A", 1.0, true, mapOf("Arc" to 300, "Hea" to 300), secrets = 6))
-        val rows = rows(listOf(archer, healer), rooms, floorSecrets = 20, known = mapOf("Arc" to 13))
+    fun `known secrets stand and the only one left out gets the rest`() {
+        val rows = rows(listOf(archer, healer), pair, floorSecrets = 20, known = mapOf("Arc" to 13))
         assertEquals(13.0, rows["Arc"]!!.secrets)
         assertTrue(rows["Arc"]!!.secretsExact)
-        assertEquals(7.0, rows["Hea"]!!.secrets, 1e-9)
+        assertEquals(7.0, rows["Hea"]!!.secrets)
         assertFalse(rows["Hea"]!!.secretsExact)
         assertEquals(0.5 + 13 * 0.25, rows["Arc"]!!.score!!, 1e-9)
     }
 
     @Test
-    fun `secrets collected after the clear count where they were collected`() {
-        val room = Room("A", 1.0, true, mapOf("Arc" to 300), allTicks = mapOf("Arc" to 300, "Hea" to 300), secrets = 4)
-        val rows = rows(listOf(archer, healer), listOf(room))
-        assertEquals(1.0 + 0.5, rows["Arc"]!!.score!!, 1e-9)
-        assertEquals(0.5, rows["Hea"]!!.score!!, 1e-9)
+    fun `a puzzle pays its solver, not whoever waited in it`() {
+        val quiz = Room("Quiz", 1.0, true, mapOf("Arc" to 80, "Hea" to 400), solvedBy = mapOf("Arc" to 1.0))
+        val rows = rows(listOf(archer, healer), listOf(quiz))
+        assertEquals(1.0, rows["Arc"]!!.score!!, 1e-9)
+        assertEquals(0.0, rows["Hea"]!!.score!!, 1e-9)
+        assertEquals(mapOf("Hea" to 1.0), ClearScore.shares(quiz, "Arc"))
     }
 
     @Test
