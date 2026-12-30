@@ -67,11 +67,11 @@ jar {
 	//
 	// BSD-3: Odin's rooms.json and the ported core-hash algorithm.
 	// Apache-2.0: Skija and types, nested inside the BlackSkija jar.
-	// OFL-1.1: Inter, the typeface of the screen.
+	// OFL-1.1: Barlow, the typeface of the screen.
 	from("LICENSE") { rename { "${it}_sighteaddons" } }
 	from("LICENSE-Odin")
 	from("LICENSE-Skija")
-	from("LICENSE-Inter")
+	from("LICENSE-Barlow")
 }
 
 // Keeps the installable jar in the repo, so the checked-in build can never go stale relative to the

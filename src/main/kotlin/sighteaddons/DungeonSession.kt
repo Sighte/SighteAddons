@@ -29,6 +29,9 @@ object DungeonSession {
     var runTicks = 0
         private set
 
+    /** This client came in when the run was already going, so part of it is missing. */
+    var late = false
+
     val calibrated get() = physicalEntrance != null && mapEntrance != null && mapRoomSize > 0
 
     fun tickClock() {
@@ -41,6 +44,7 @@ object DungeonSession {
         mapEntrance = null
         mapRoomSize = 0
         runTicks = 0
+        late = false
     }
 
     /** Reads the sidebar for a floor. Called once a second, and never again once one was found. */

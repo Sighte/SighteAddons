@@ -50,10 +50,10 @@ class ClearScoreTest {
     fun `the mage is scored on the camp and nothing else`() {
         val rooms = listOf(blood("Mag" to 880), Room("A", 2.0, true, mapOf("Mag" to 200, "Arc" to 200), secrets = 8))
         val rows = rows(listOf(mage, archer), rooms, bloodSeconds = 52.0, floorSecrets = 8)
-        assertEquals(9.0, rows["Mag"]!!.score!!, 1e-9)
+        assertEquals(5.7, rows["Mag"]!!.score!!, 1e-9)
         assertTrue(rows["Mag"]!!.camper)
-        // The Mage's half of the room is nobody's.
-        assertEquals(1.0 + 4 * 0.25, rows["Arc"]!!.score!!, 1e-9)
+        // Clearing next to the Mage costs nothing: the room and its secrets are the Archer's.
+        assertEquals(2.0 + 8 * 0.25, rows["Arc"]!!.score!!, 1e-9)
     }
 
     @Test
@@ -61,6 +61,12 @@ class ClearScoreTest {
         val row = rows(listOf(mage, archer), listOf(blood("Mag" to 600)), bloodSeconds = null)["Mag"]!!
         assertNull(row.score)
         assertTrue(row.camper)
+    }
+
+    @Test
+    fun `a mage whose camp was over before we joined is scored on their rooms`() {
+        val run = Run(listOf(mage, archer), listOf(Room("A", 1.0, true, mapOf("Mag" to 300))), null, null, emptyMap(), late = true)
+        assertEquals(1.0, ClearScore.rows(run).first { it.name == "Mag" }.score!!, 1e-9)
     }
 
     @Test
@@ -78,6 +84,22 @@ class ClearScoreTest {
         val rows = rows(listOf(mage, healer), rooms)
         assertEquals(1.0, rows["Mag"]!!.score!!, 1e-9)
         assertEquals(12.5, rows["Hea"]!!.score!!, 1e-9)
+    }
+
+    @Test
+    fun `a short camp by somebody else does not land on a mage who cleared`() {
+        val rows = rows(listOf(mage, healer), listOf(blood("Hea" to 300), Room("A", 1.0, true, mapOf("Mag" to 300))), bloodSeconds = 50.0)
+        assertEquals(1.0, rows["Mag"]!!.score!!, 1e-9)
+        assertEquals(7.5, rows["Hea"]!!.score!!, 1e-9)
+        // A look inside is not a camp, though.
+        val passing = rows(listOf(mage, healer), listOf(blood("Hea" to 80), Room("A", 1.0, true, mapOf("Mag" to 300))), bloodSeconds = 50.0)
+        assertTrue(passing["Mag"]!!.campOnly)
+    }
+
+    @Test
+    fun `the mage's part of a crypt goes to whoever stood there too`() {
+        val rooms = listOf(blood("Mag" to 880), Room("A", 1.0, true, mapOf("Arc" to 100), crypts = mapOf("Mag" to 1.0, "Arc" to 1.0)))
+        assertEquals(1.5, rows(listOf(mage, archer), rooms)["Arc"]!!.score!!, 1e-9)
     }
 
     @Test
@@ -125,7 +147,7 @@ class ClearScoreTest {
 
     @Test
     fun `crypts are paid by presence and the best score comes first`() {
-        val run = Run(listOf(archer, healer), listOf(Room("A", 1.0, true, mapOf("Hea" to 300), crypts = 2.0)), null, null, emptyMap())
+        val run = Run(listOf(archer, healer), listOf(Room("A", 1.0, true, mapOf("Hea" to 300), crypts = mapOf("Hea" to 2.0))), null, null, emptyMap())
         val rows = ClearScore.rows(run)
         assertEquals("Hea", rows.first().name)
         assertEquals(1.5, rows.first().score!!, 1e-9)

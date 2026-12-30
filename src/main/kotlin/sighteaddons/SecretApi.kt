@@ -41,13 +41,20 @@ object SecretApi {
     fun reset() {
         before = null
         result = null
+        answered = null
         asked = false
     }
 
     fun begin(players: Map<String, UUID>) {
         if (!Config.secretLookup || before != null || players.isEmpty()) return
-        before = totals(players)
+        before = totals(players).also { it.thenAccept { got -> answered = got.size } }
     }
+
+    /** What came of it, for the debug file: how many of the party the first question was answered for. */
+    fun log() = RunLog.event("secret_lookup", "on" to Config.secretLookup, "before" to answered, "counts" to result?.size)
+
+    @Volatile
+    private var answered: Int? = null
 
     fun end(players: Map<String, UUID>) {
         val start = before ?: return
@@ -63,6 +70,23 @@ object SecretApi {
     internal fun delta(before: Map<String, Int>, after: Map<String, Int>): Map<String, Int> =
         after.mapNotNull { (name, now) -> before[name]?.let { then -> name to now - then } }
             .filter { it.second >= 0 }.toMap()
+
+    /**
+     * The part of an answer that can be true. Hypixel's totals trail the game, so a lookup may come back with
+     * nothing new, or with the last run's secrets on top. The run's own total is the check: nobody is said to
+     * have found none, and an answer for the whole party has to add up to about that total.
+     */
+    internal fun plausible(counts: Map<String, Int>, total: Int?, party: Int): Map<String, Int> {
+        val found = counts.filterValues { it > 0 }
+        if (total == null) return found
+        val sum = found.values.sum()
+        return if (sum > total + LATE || (found.size == party && sum < total * ENOUGH)) emptyMap() else found
+    }
+
+    private const val ENOUGH = 0.8
+
+    /** Secrets the tab list may still have been missing when the run ended. */
+    private const val LATE = 2
 
     /** Off the client thread from the first line on: setting up TLS alone would cost it a few frames. */
     private fun totals(players: Map<String, UUID>): CompletableFuture<Map<String, Int>> = CompletableFuture.supplyAsync {

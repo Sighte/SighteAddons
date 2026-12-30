@@ -31,9 +31,9 @@ class ChatEventsTest {
 
     @Test
     fun `reads both ends of the blood camp`() {
-        assertEquals(Event.BloodOpen, parse("§cThe BLOOD DOOR has been opened!§r"))
-        assertEquals(Event.BloodOpen, parse("[BOSS] The Watcher: Ah, we meet again..."))
-        assertEquals(Event.BloodOpen, parse("[BOSS] The Watcher: Some greeting nobody has seen yet."))
+        assertEquals(Event.BloodOpen(false), parse("§cThe BLOOD DOOR has been opened!§r"))
+        assertEquals(Event.BloodOpen(true), parse("[BOSS] The Watcher: Ah, we meet again..."))
+        assertEquals(Event.BloodOpen(true), parse("[BOSS] The Watcher: Some greeting nobody has seen yet."))
         assertEquals(Event.BloodDone, parse("§c[BOSS] The Watcher§f: You have proven yourself. You may pass.§r"))
         assertNull(parse("Sighte: [BOSS] The Watcher: You have proven yourself. You may pass."))
         assertNull(parse("Sighte: The BLOOD DOOR has been opened!"))

@@ -13,6 +13,9 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
 
     var cleared = false
 
+    /** In the run's ticks. */
+    var clearedAt: Int? = null
+
     /** Already done when we got here - the entrance, for one. Nobody is paid for it. */
     var preCleared = false
 
@@ -21,7 +24,10 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
 
     /** The room's counter as the action bar last showed it. Party-wide. */
     var secretsSeen = 0
+
+    /** Crypts, and which of them each player who stood here is credited with. */
     var crypts = 0.0
+    val cryptsBy = HashMap<String, Double>()
 
     val kind get() = info?.type ?: type.name
     val label get() = info?.name ?: type.name.lowercase().replaceFirstChar(Char::uppercase)
@@ -47,7 +53,7 @@ class TrackedRoom(val type: RoomType, val mapSegments: Set<Pos>, val cells: Set<
             allTicks = all,
             secrets = if (preCleared && secretsSeen == 0) 0 else secrets,
             maxSecrets = info?.secrets ?: 0,
-            crypts = crypts,
+            crypts = cryptsBy,
             blood = type == RoomType.BLOOD,
         )
     }
@@ -72,6 +78,9 @@ object RoomTracker {
     private val named = HashMap<Pos, List<RoomInfo>>()
     private val unknown = HashSet<Pos>()
     private val pendingChunks = ArrayDeque<Pos>()
+
+    /** Ticks per player in cells the map still shows as unexplored. It trails the first visitor by up to a second. */
+    private val early = HashMap<Pos, HashMap<String, Int>>()
     private var cryptsSeen = 0
 
     fun rooms(): List<TrackedRoom> = list
@@ -82,6 +91,7 @@ object RoomTracker {
         named.clear()
         unknown.clear()
         pendingChunks.clear()
+        early.clear()
         cryptsSeen = 0
     }
 
@@ -117,9 +127,15 @@ object RoomTracker {
     fun sample(map: MapItemSavedData, members: List<Member>, ticks: Int) {
         for (member in members) {
             val cell = member.cell ?: continue
-            val room = byCell[cell] ?: discover(map, cell) ?: continue
+            val room = byCell[cell] ?: discover(map, cell)
+            if (room == null) {
+                early(cell, member.name, ticks)
+                continue
+            }
             room.present(member.name, ticks)
         }
+        // Whoever looked into a room and left before the map showed it was there all the same.
+        if (early.isNotEmpty()) for (cell in early.keys.toList()) if (cell !in byCell) discover(map, cell)
         for (room in list) {
             if (!room.allSecrets) readCheckmark(map, room)
         }
@@ -133,6 +149,7 @@ object RoomTracker {
     internal fun mark(room: TrackedRoom, green: Boolean) {
         if (!room.cleared) {
             room.cleared = true
+            room.clearedAt = DungeonSession.runTicks
             RunLog.event("cleared", "room" to room.label, "kind" to room.kind, "ticks" to RunLog.aliased(room.before))
         }
         if (green) room.allSecrets = true
@@ -153,14 +170,30 @@ object RoomTracker {
         val room = TrackedRoom(type, segments, cells)
         for (each in cells) named[each]?.let(room::identify)
         val mark = DungeonMapReader.checkmarkColor(map, segments, size, type.color)
-        if (mark == DungeonMapReader.WHITE || mark == DungeonMapReader.GREEN) {
+        val done = mark == DungeonMapReader.WHITE || mark == DungeonMapReader.GREEN
+        admit(room, done, mark == DungeonMapReader.GREEN)
+        return room
+    }
+
+    /**
+     * Takes a new room in, together with the time spent in it before the map showed it. A small room can
+     * be cleared by then: if somebody was seen walking in, the clear is theirs.
+     */
+    internal fun admit(room: TrackedRoom, done: Boolean, green: Boolean) {
+        for (cell in room.cells) early.remove(cell)?.forEach { (name, ticks) -> room.before.merge(name, ticks, Int::plus) }
+        val claimed = room.before.isNotEmpty() && room.type != RoomType.ENTRANCE && room.type != RoomType.FAIRY
+        if (done && !claimed) {
             room.preCleared = true
             room.cleared = true
-            room.allSecrets = mark == DungeonMapReader.GREEN
+            room.allSecrets = green
         }
         add(room)
-        RunLog.event("room", "room" to room.label, "kind" to room.kind, "segments" to cells.size, "preCleared" to room.preCleared)
-        return room
+        RunLog.event("room", "room" to room.label, "kind" to room.kind, "segments" to room.cells.size, "preCleared" to room.preCleared)
+        if (done && claimed) mark(room, green)
+    }
+
+    internal fun early(cell: Pos, player: String, ticks: Int) {
+        early.getOrPut(cell) { HashMap() }.merge(player, ticks, Int::plus)
     }
 
     internal fun add(room: TrackedRoom) {
@@ -189,6 +222,13 @@ object RoomTracker {
     private val FORMATTING = Regex("§.")
 
     /**
+     * For a client that joins a run already going: what was broken before is nobody's.
+     */
+    fun skipCrypts(count: Int?) {
+        cryptsSeen = count ?: 0
+    }
+
+    /**
      * The tab list's crypt count for the run. A rise is put in the rooms somebody is standing in that
      * still have crypts left, or failing that in any occupied room. Only the run's first five count.
      */
@@ -198,8 +238,14 @@ object RoomTracker {
         cryptsSeen = count
         if (fresh <= 0) return
         val occupied = members.mapNotNull { byCell[it.cell] }.distinct()
-        val open = occupied.filter { (it.info?.crypts ?: 0) > it.crypts }.ifEmpty { occupied }
-        for (room in open) room.crypts += fresh.toDouble() / open.size
+        // A room without a name yet may well have some.
+        val open = occupied.filter { it.info == null || it.info!!.crypts > it.crypts }.ifEmpty { occupied }
+        for (room in open) {
+            val each = fresh.toDouble() / open.size
+            val here = members.filter { byCell[it.cell] === room }
+            room.crypts += each
+            for (member in here) room.cryptsBy.merge(member.name, each / here.size, Double::plus)
+        }
         RunLog.event("crypt", "new" to fresh, "rooms" to open.joinToString { it.label })
     }
 }

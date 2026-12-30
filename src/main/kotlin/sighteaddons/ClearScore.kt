@@ -8,8 +8,8 @@ package sighteaddons
  * - [SECRET] per secret: the real count where one is known, otherwise their share of the floor's total,
  * - [SECRET] for each of the run's first five crypts, by who was in the room.
  *
- * **The Mage** gets the blood camp and nothing else ([BloodCamp.points]). Rooms the Mage helped with are
- * still split with them, so nobody is paid for the Mage's part of the work.
+ * **The Mage** gets the blood camp and nothing else ([BloodCamp.points]), and takes nothing from the others
+ * either: a room, a crypt or a secret on the way to blood is shared among the clearers who were there.
  */
 object ClearScore {
     const val SECRET = 0.25
@@ -29,6 +29,9 @@ object ClearScore {
     /** The same for everybody else, for parties without a camping Mage. */
     private const val OTHER_SHARE = 0.5
 
+    /** And the least that is a camp at all rather than a look inside. */
+    private const val SOME_SHARE = 0.2
+
     class Player(val name: String, val dungeonClass: String, val deaths: Int = 0)
 
     class Room(
@@ -43,7 +46,8 @@ object ClearScore {
         val secrets: Int = 0,
         /** Secrets the room has. */
         val maxSecrets: Int = secrets,
-        val crypts: Double = 0.0,
+        /** Crypts per player who stood in the room when they broke. */
+        val crypts: Map<String, Double> = emptyMap(),
         val blood: Boolean = false,
     )
 
@@ -55,6 +59,8 @@ object ClearScore {
         val floorSecrets: Int?,
         /** Real counts, from other mods or the lookup. */
         val knownSecrets: Map<String, Int>,
+        /** Joined late: a camp may have been over before anybody looked. */
+        val late: Boolean = false,
     )
 
     class RoomShare(val label: String, val share: Double, val points: Double)
@@ -69,34 +75,41 @@ object ClearScore {
         val secretsExact: Boolean,
         val deaths: Int,
         val camper: Boolean,
+        /** Scored on the camp and on nothing else: the Mage. Not comparable with the clearers. */
+        val campOnly: Boolean,
         /** Set for the camper only. */
         val bloodSeconds: Double?,
+        val crypts: Double = 0.0,
     )
 
+    /** The clearers, best first, and after them whoever only camped. */
     fun rows(run: Run): List<Row> {
         val camper = camper(run)
-        val secrets = secrets(run)
+        val aside = camper?.takeIf(::isMage)?.name
+        val secrets = secrets(run, aside)
         val crypts = HashMap<String, Double>()
         val rooms = HashMap<String, MutableList<RoomShare>>()
         for (room in run.rooms) {
-            for ((name, share) in shares(room.allTicks)) crypts.merge(name, share * room.crypts, Double::plus)
+            for ((name, share) in paid(room.crypts, aside)) crypts.merge(name, share, Double::plus)
             if (!room.cleared || room.worth <= 0.0) continue
-            for ((name, share) in shares(room.clearTicks)) {
+            for ((name, share) in shares(room, aside)) {
                 rooms.getOrPut(name) { ArrayList() }.add(RoomShare(room.label, share, share * room.worth))
             }
         }
         return run.players.map { player ->
             val own = rooms[player.name].orEmpty().sortedByDescending { it.points }
             val found = secrets[player.name] ?: 0.0
-            val clear = own.sumOf { it.points } + (found + (crypts[player.name] ?: 0.0)) * SECRET
+            val broken = crypts[player.name] ?: 0.0
+            val clear = own.sumOf { it.points } + (found + broken) * SECRET
             val camping = player.name == camper?.name
+            val campOnly = player.name == aside
             val blood = if (camping) run.bloodSeconds?.let(BloodCamp::points) else null
             Row(
                 name = player.name,
                 dungeonClass = player.dungeonClass,
                 score = when {
                     !camping -> clear
-                    isMage(player) -> blood
+                    campOnly -> blood
                     else -> clear + (blood ?: 0.0)
                 },
                 rooms = own,
@@ -104,9 +117,11 @@ object ClearScore {
                 secretsExact = player.name in run.knownSecrets,
                 deaths = player.deaths,
                 camper = camping,
+                campOnly = campOnly,
                 bloodSeconds = if (camping) run.bloodSeconds else null,
+                crypts = broken,
             )
-        }.sortedWith(compareByDescending<Row> { it.score ?: -1.0 }.thenBy { it.name })
+        }.sortedWith(compareBy<Row> { it.campOnly }.thenByDescending { it.score ?: -1.0 }.thenBy { it.name })
     }
 
     private fun isMage(player: Player) = player.dungeonClass.equals("Mage", ignoreCase = true)
@@ -121,11 +136,25 @@ object ClearScore {
         fun time(player: Player) = inBlood[player.name] ?: 0
         val camp = (run.bloodSeconds ?: 0.0) * 20
         val mages = run.players.filter(::isMage)
+        val longest = run.players.maxByOrNull(::time)
         val mage = mages.maxByOrNull(::time)
         if (mage != null && time(mage) > 0 && time(mage) >= camp * MAGE_SHARE) return mage
         val other = run.players.filterNot(::isMage).maxByOrNull(::time)
         if (other != null && camp > 0 && time(other) >= camp * OTHER_SHARE) return other
-        return mages.singleOrNull()
+        // Too short for either, by dying or by coming late. Whoever was there for a good part still camped.
+        return longest?.takeIf { camp > 0 && time(it) >= camp * SOME_SHARE } ?: mages.singleOrNull().takeUnless { run.late && run.bloodSeconds == null }
+    }
+
+    /** Who is paid for clearing [room]. Without [aside], the camping Mage, unless there was nobody else. */
+    fun shares(room: Room, aside: String?): Map<String, Double> =
+        shares(room.clearTicks.minus(aside.orEmpty()).filterValues { it > 0 }.ifEmpty { room.clearTicks })
+
+    /** Hands the part of [aside] to the others, if there are any. */
+    private fun paid(parts: Map<String, Double>, aside: String?): Map<String, Double> {
+        val others = parts.minus(aside.orEmpty())
+        if (others.size == parts.size || others.isEmpty()) return parts
+        val scale = parts.values.sum() / others.values.sum()
+        return others.mapValues { it.value * scale }
     }
 
     /**
@@ -149,8 +178,10 @@ object ClearScore {
      * The game only shows the local player's own rooms' counters. The secrets no counter accounts for
      * are therefore spread over the rooms that still have some to give, or the local player would be
      * credited with nearly everything.
+     *
+     * [aside] is the camping Mage, who gets a count only when one is known.
      */
-    internal fun secrets(run: Run): Map<String, Double> {
+    internal fun secrets(run: Run, aside: String? = null): Map<String, Double> {
         val guess = HashMap<String, Double>()
         val open = run.rooms.sumOf { (it.maxSecrets - it.secrets).coerceAtLeast(0) }
         val unseen = ((run.floorSecrets ?: 0) - run.rooms.sumOf { it.secrets }).coerceIn(0, open)
@@ -158,13 +189,13 @@ object ClearScore {
         for (room in run.rooms) {
             val found = room.secrets + (room.maxSecrets - room.secrets).coerceAtLeast(0) * chance
             if (found <= 0.0) continue
-            for ((name, share) in shares(room.allTicks)) guess.merge(name, share * found, Double::plus)
+            for ((name, share) in shares(room.allTicks.minus(aside.orEmpty()))) guess.merge(name, share * found, Double::plus)
         }
         val out = HashMap<String, Double>()
         val unknown = ArrayList<String>()
         for (player in run.players) {
             val known = run.knownSecrets[player.name]
-            if (known != null) out[player.name] = known.toDouble() else unknown.add(player.name)
+            if (known != null) out[player.name] = known.toDouble() else if (player.name != aside) unknown.add(player.name)
         }
         if (unknown.isEmpty()) return out
         val guessed = unknown.sumOf { guess[it] ?: 0.0 }

@@ -68,6 +68,33 @@ class RunTest {
         RoomTracker.onCrypts(3, listOf(here))
         RoomTracker.onCrypts(9, listOf(here))
         assertEquals(5.0, room.crypts, 1e-9)
+        assertEquals(mapOf("A" to 5.0), room.toScore().crypts)
+    }
+
+    @Test
+    fun `crypts from before joining are nobody's, an unnamed room may have some`() {
+        val unnamed = TrackedRoom(RoomType.ROOM, setOf(Pos(1, 1)), setOf(Pos(-72, -40))).also(RoomTracker::add)
+        room("Mines", Pos(-40, -40))
+        RoomTracker.skipCrypts(2)
+        RoomTracker.onCrypts(3, listOf(Member("A").apply { cell = Pos(-40, -40) }, Member("B").apply { cell = Pos(-72, -40) }))
+        assertEquals(mapOf("B" to 0.5), unnamed.cryptsBy)
+    }
+
+    @Test
+    fun `a lookup that cannot be true is not believed`() {
+        assertEquals(mapOf("A" to 10), SecretApi.plausible(mapOf("A" to 10, "B" to 0), 30, 5))
+        assertEquals(emptyMap<String, Int>(), SecretApi.plausible(mapOf("A" to 25, "B" to 10), 30, 5))
+        assertEquals(emptyMap<String, Int>(), SecretApi.plausible(mapOf("A" to 5, "B" to 4), 30, 2))
+        assertEquals(mapOf("A" to 15, "B" to 14), SecretApi.plausible(mapOf("A" to 15, "B" to 14), 30, 2))
+    }
+
+    @Test
+    fun `after joining late only the door starts the camp`() {
+        DungeonSession.late = true
+        BloodCamp.open(100, 0, greeting = true)
+        assertFalse(BloodCamp.opened)
+        BloodCamp.open(100, 0)
+        assertTrue(BloodCamp.opened)
     }
 
     @Test
@@ -79,20 +106,56 @@ class RunTest {
     }
 
     private fun row(cls: String, score: Double?, camper: Boolean = false, blood: Double? = null, rooms: Int = 2) = ClearScore.Row(
-        "Sighte", cls, score, List(rooms) { ClearScore.RoomShare("Room $it", 1.0, 0.75) }, 13.6, false, 1, camper, blood,
+        "Sighte", cls, score, List(rooms) { ClearScore.RoomShare("Room $it", 1.0, 0.75) }, 13.6, false, 1, camper, camper && cls == "Mage", blood,
     )
 
     @Test
     fun `the summary's lines`() {
         assertEquals("2 rooms · ~14 secrets", RunSummary.detail(row("Archer", 5.0)))
-        assertEquals("blood 47.3s", RunSummary.detail(row("Mage", 10.8, true, 47.3)))
-        assertEquals("blood not finished", RunSummary.detail(row("Mage", null, true)))
-        assertEquals("blood 47.3s · 1 room · ~14 secrets", RunSummary.detail(row("Healer", 12.0, true, 47.3, rooms = 1)))
+        assertEquals("47.3s camp", RunSummary.detail(row("Mage", 9.9, true, 47.3)))
+        assertEquals("camp not finished", RunSummary.detail(row("Mage", null, true)))
+        assertEquals("1 room · ~14 secrets · 47.3s camp", RunSummary.detail(row("Healer", 12.0, true, 47.3, rooms = 1)))
+    }
 
-        val text = RunSummary.lines(RunResult("M7", 6 * 1200 + 90, 21, 40, listOf(row("Archer", 5.0), row("Mage", null, true)))).map { it.string }
-        assertEquals("Clear Score  M7  6:04 · 21 rooms · 40 secrets", text[0])
-        assertEquals(" 05.0 " + "|".repeat(20) + " Sighte 2 rooms · ~14 secrets ☠1", text[1])
-        assertEquals(3, text.size)
+    private fun lines(blood: Double?, self: String = "Arc"): List<String> {
+        val rooms = listOf(
+            ClearScore.Room("Mines", 5.0, true, mapOf("Arc" to 100)),
+            ClearScore.Room("Blood", 0.0, true, mapOf("Mag" to 900), blood = true),
+        )
+        return RunSummary.lines(
+            RunRecord(
+                0, "M7", true, false, 6 * 1200 + 90, self, listOf(ClearScore.Player("Mag", "Mage", 1), ClearScore.Player("Arc", "Archer")),
+                rooms.map { RunRecord.Room(if (it.blood) "BLOOD" else "NORMAL", emptyList(), 100, it) },
+                blood, 1, 2, null, emptyMap(), emptyMap(), emptyList(),
+            ),
+        ).map { it.string }
+    }
+
+    @Test
+    fun `the Mage has a line of their own`() {
+        val text = lines(50.0)
+        assertEquals("Clear Score  M7  6:04 · 2 rooms", text[0])
+        assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ~0 secrets", text[1])
+        assertEquals(" Blood camp Mag 50.0s  B  7.5 points ☠1", text[2])
+        assertEquals(" Blood camp Mag not finished ☠1", lines(null)[2])
+    }
+
+    @Test
+    fun `the kick is only offered past a minute, and never against oneself`() {
+        assertFalse(lines(59.0)[2].contains("/p kick"))
+        assertEquals(" Blood camp Mag 61.0s  Kick  0.0 points ☠1  [/p kick]", lines(61.0)[2])
+        assertFalse(lines(61.0, self = "Mag")[2].contains("/p kick"))
+    }
+
+    @Test
+    fun `a room cleared before the map showed it belongs to whoever walked in`() {
+        fun spikes() = TrackedRoom(RoomType.ROOM, setOf(Pos(1, 1)), setOf(Pos(-104, -168)))
+        RoomTracker.early(Pos(-104, -168), "A", 12)
+        val seen = spikes().also { RoomTracker.admit(it, done = true, green = false) }
+        assertEquals(mapOf("A" to 12), seen.toScore().clearTicks)
+        assertTrue(seen.toScore().cleared)
+        val unseen = spikes().also { RoomTracker.admit(it, done = true, green = false) }
+        assertFalse(unseen.toScore().cleared)
     }
 
     @Test

@@ -13,8 +13,5 @@
 # The committed build must never be touched by line ending conversion
 *.jar           binary
 
-# Same, for the UI sprite sheet. Git's own binary detection already covers it, but this is a
-# generated asset whose bytes are compared against tools/gen_ui_sheet.py's output — being explicit
-# costs a line and a silent CRLF pass through a PNG costs an afternoon.
 *.png           binary
-
+*.ttf           binary

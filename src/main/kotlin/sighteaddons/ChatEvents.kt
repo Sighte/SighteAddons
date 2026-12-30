@@ -11,7 +11,8 @@ internal object ChatEvents {
     sealed interface Event {
         data class Death(val player: String) : Event
         data class Revived(val player: String) : Event
-        data object BloodOpen : Event
+        /** The door, or [greeting]: The Watcher talking. */
+        data class BloodOpen(val greeting: Boolean) : Event
         data object BloodDone : Event
         data object RunEnd : Event
     }
@@ -25,11 +26,13 @@ internal object ChatEvents {
     /** The headline of the results block. */
     private val RUN_END = Regex("""^\s*(?:Master Mode )?(?:The )?Catacombs - (?:Floor \w+|Entrance)\s*$""")
 
+    fun isWatcher(text: String) = text.trimStart().startsWith(WATCHER)
+
     fun parse(text: String): Event? {
         val line = text.trim()
         // Any other line of his opens the room: his greetings differ per floor and Hypixel adds new ones.
-        if (line.startsWith(WATCHER)) return if (line.endsWith(WATCHER_DONE)) Event.BloodDone else Event.BloodOpen
-        if (line == BLOOD_DOOR) return Event.BloodOpen
+        if (line.startsWith(WATCHER)) return if (line.endsWith(WATCHER_DONE)) Event.BloodDone else Event.BloodOpen(greeting = true)
+        if (line == BLOOD_DOOR) return Event.BloodOpen(greeting = false)
         DEATH.matchEntire(text)?.let { return Event.Death(it.groupValues[1]) }
         REVIVED.matchEntire(text)?.let { return Event.Revived(it.groupValues[1]) }
         if (RUN_END.matches(text)) return Event.RunEnd

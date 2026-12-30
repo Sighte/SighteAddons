@@ -30,10 +30,11 @@ class SighteAddons : ClientModInitializer {
 
     /** The headline came: nothing is tracked any more. */
     private var ended = false
+    private var judged = false
 
     override fun onInitializeClient() {
         Config.load()
-        Thread({ RoomDatabase.size; RoomWeights.load() }, "sighteaddons-load").apply { isDaemon = true }.start()
+        Thread({ RoomDatabase.size; RoomWeights.load(); RunStore.load() }, "sighteaddons-load").apply { isDaemon = true }.start()
 
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             dispatcher.register(
@@ -51,11 +52,13 @@ class SighteAddons : ClientModInitializer {
         // Not deferred: the first chunks follow at once and must land after the reset.
         ClientPlayConnectionEvents.JOIN.register { _, _, _ -> leave() }
         ClientPlayConnectionEvents.DISCONNECT.register { _, client -> client.execute { leave() } }
-        ClientLifecycleEvents.CLIENT_STOPPING.register { RunLog.finish(DungeonSession.floor, DungeonSession.calibrated, wait = true) }
+        ClientLifecycleEvents.CLIENT_STOPPING.register { leave(wait = true) }
     }
 
     private fun tick(client: Minecraft) {
         ticks++
+        // A disconnect may drop what was queued for it, this mod's own clean-up included.
+        if (DungeonSession.floor != null && client.connection == null) return leave()
         RunSummary.tick()
         if (DungeonSession.floor == null) {
             if (ticks % 20 != 0 || !DungeonSession.findFloor(client)) return
@@ -75,10 +78,23 @@ class SighteAddons : ClientModInitializer {
             RunLog.event("run", "floor" to DungeonSession.floor, "mod" to version())
             PartyTracker.readTab(client)
         }
+        judgeStart()
         if (ticks % 20 == 0) SecretApi.begin(ids())
         val placed = PartyTracker.locate(client, map, DungeonSession.runTicks)
         RoomTracker.sample(map, placed, SAMPLE_TICKS)
         RoomTracker.onCrypts(PartyTracker.crypts, placed)
+    }
+
+    /** Whether the run was already going, by the first totals the tab list shows. */
+    private fun judgeStart() {
+        if (judged) return
+        val secrets = PartyTracker.floorSecrets
+        val crypts = PartyTracker.crypts
+        if (secrets == null && crypts == null && DungeonSession.runTicks < START_TICKS) return
+        judged = true
+        DungeonSession.late = (secrets ?: 0) > START_SECRETS || (crypts ?: 0) > START_CRYPTS
+        if (DungeonSession.late) RoomTracker.skipCrypts(crypts)
+        RunLog.event("start", "late" to DungeonSession.late, "secrets" to secrets, "crypts" to crypts)
     }
 
     private fun ids() = PartyTracker.members().mapNotNull { m -> m.uuid?.let { m.name to it } }.toMap()
@@ -93,11 +109,12 @@ class SighteAddons : ClientModInitializer {
         if (DungeonSession.floor == null) return
         onLocalChat(text)
         fun name(player: String) = if (player == ChatEvents.SELF) PartyTracker.self.orEmpty() else player
+        if (ChatEvents.isWatcher(text)) BloodCamp.said(text.trim(), ServerTicks.count)
         when (val event = ChatEvents.parse(text)) {
             null -> Unit
             is ChatEvents.Event.Death -> PartyTracker.onDeath(name(event.player), DungeonSession.runTicks)
             is ChatEvents.Event.Revived -> PartyTracker.onRevive(name(event.player), DungeonSession.runTicks)
-            ChatEvents.Event.BloodOpen -> BloodCamp.open(ServerTicks.count, System.currentTimeMillis())
+            is ChatEvents.Event.BloodOpen -> BloodCamp.open(ServerTicks.count, System.currentTimeMillis(), event.greeting)
             ChatEvents.Event.BloodDone -> BloodCamp.done(ServerTicks.count, System.currentTimeMillis())
             ChatEvents.Event.RunEnd -> if (!ended && DungeonSession.calibrated) {
                 ended = true
@@ -108,10 +125,12 @@ class SighteAddons : ClientModInitializer {
     }
 
     /** The run is over for this client, finished or not. */
-    private fun leave() {
-        RunSummary.finish()
-        RunLog.finish(DungeonSession.floor, DungeonSession.calibrated)
+    private fun leave(wait: Boolean = false) {
+        if (ended) RunSummary.finish() else if (DungeonSession.calibrated) RunSummary.abandon()
+        RunLog.finish(DungeonSession.floor, DungeonSession.calibrated, wait)
+        if (wait) RunStore.flush()
         ended = false
+        judged = false
         DungeonSession.reset()
         PartyTracker.reset()
         RoomTracker.reset()
@@ -125,7 +144,7 @@ class SighteAddons : ClientModInitializer {
     private fun scoreNow(): Int {
         when {
             DungeonSession.calibrated && !ended -> RunSummary.say(RunSummary.lines(RunSummary.score()))
-            else -> RunSummary.last?.let { RunSummary.say(RunSummary.lines(it)) } ?: RunSummary.say("no run to score yet")
+            else -> RunStore.runs.firstOrNull()?.let { RunSummary.say(RunSummary.lines(it)) } ?: RunSummary.say("no run to score yet")
         }
         return 1
     }
@@ -143,6 +162,11 @@ class SighteAddons : ClientModInitializer {
 
         /** A fifth of a second: far below the shortest stay that counts. */
         private const val SAMPLE_TICKS = 4
+
+        /** What a party can have by the time the first totals show, and how long those may take. */
+        private const val START_SECRETS = 4
+        private const val START_CRYPTS = 2
+        private const val START_TICKS = 100
 
         internal fun plain(text: String): String = ChatFormatting.stripFormatting(text).orEmpty()
 

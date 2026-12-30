@@ -5,14 +5,17 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import org.blackaddons.blackskija.api.Skija
 import sighteaddons.BloodCamp
 import sighteaddons.ClearScore
 import sighteaddons.Config
 import sighteaddons.RunLog
-import sighteaddons.RunResult
+import sighteaddons.RunRecord
+import sighteaddons.RunStore
 import sighteaddons.RunSummary
 import sighteaddons.SighteAddons
 import sighteaddons.ui.motion.Animatable
+import sighteaddons.ui.motion.Clock
 import sighteaddons.ui.motion.Easing
 import sighteaddons.ui.motion.Motion
 import sighteaddons.ui.motion.Spring
@@ -20,11 +23,14 @@ import sighteaddons.ui.sk.Sk
 import sighteaddons.ui.sk.SkScreen
 import sighteaddons.ui.sk.Type
 import java.nio.file.Files
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** `/sa`: the last run, and the settings. */
+/** `/sa`: the map of a run with everybody's route and points, the runs before it, and the settings. */
 internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component.literal("Sighte Addons")) {
-    enum class Tab(val label: String) { RUN("Last Run"), SETTINGS("Settings") }
+    enum class Tab(val label: String) { RUN("Run"), HISTORY("History"), SETTINGS("Settings") }
 
     /** Something to click, collected while drawing so the two can never disagree about where it is. */
     private class Hit(val x: Float, val y: Float, val w: Float, val h: Float, val action: () -> Unit) {
@@ -33,245 +39,466 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     private class Setting(val title: String, val caption: String, val get: () -> Boolean, val set: (Boolean) -> Unit)
 
-    private val groups: List<Pair<String, List<Setting>>> = listOf(
-        "Summary" to listOf(
-            Setting("Run summary", "One line per player in chat when a run ends", { Config.summary }, { Config.summary = it }),
-        ),
-        "Exact secrets" to listOf(
-            Setting("Read other mods", "Counts printed by NoammAddons, Stella, Odin, Skyblocker, Devonian, Frost", { Config.otherMods }, { Config.otherMods = it }),
-            Setting("Secret lookup", "Asks our API proxy. Sends the party's UUIDs, never the run", { Config.secretLookup }, { Config.secretLookup = it }),
-        ),
-        "Debug" to listOf(
-            Setting("Debug file", "Logs each run to a local file without names. Share it by hand", { Config.debugFile }, { Config.debugFile = it }),
-        ),
-        "Appearance" to listOf(
-            Setting("Reduce motion", "No sliding and no springs", { Config.reduceMotion }, {
-                Config.reduceMotion = it
-                Motion.reduceMotion = it
-            }),
-        ),
+    private val settings = listOf(
+        Setting("Run summary", "Print everybody's score in chat when a run ends", { Config.summary }, { Config.summary = it }),
+        Setting("Secrets from other mods", "Read the counts NoammAddons, Stella, Odin, Skyblocker, Devonian and Frost print", { Config.otherMods }, { Config.otherMods = it }),
+        Setting("Secret lookup", "Ask our proxy for exact counts. It gets the party's UUIDs and nothing about the run", { Config.secretLookup }, { Config.secretLookup = it }),
+        Setting("Reduce motion", "Show changes at once instead of moving them", { Config.reduceMotion }, {
+            Config.reduceMotion = it
+            Motion.reduceMotion = it
+        }),
+        Setting("Debug file", "Write each run to a file without names, for you to share by hand", { Config.debugFile }, { Config.debugFile = it }),
     )
+
+    private val runs = RunStore.runs
+    private var index = 0
+    private var map: RunMap? = null
+
+    /** The player singled out, by name, and the room pinned with a click. */
+    private var player: String? = null
+    private var pinned: RunRecord.Room? = null
+
+    /** The moment the map shows, in ticks. */
+    private var moment = 0f
+    private var speed = 0f
+    private var lastMs = 0.0
+    private var scrubbing = false
 
     private val hits = ArrayList<Hit>()
     private val tweens = HashMap<String, Animatable>()
     private val springs = HashMap<String, Spring>()
-    private var selected = 0
     private var scroll = 0f
     private var scrollMax = 0f
+    private var trackX = 0f
+    private var trackW = 1f
 
     init {
         Motion.reduceMotion = Config.reduceMotion
+        show(0)
     }
 
     override val backdrop get() = Backdrop.BLUR
-    override val backdropDimTop get() = 0x40000000
-    override val backdropDimBottom get() = 0x66000000
+    override val backdropDimTop get() = 0x59000000
+    override val backdropDimBottom get() = 0x73000000
 
-    /**
-     * The panel has one size and is scaled to the window, whatever the GUI scale: down where it would not
-     * fit, up where it would be lost.
-     */
-    private val zoom get() = minOf(width / (PANEL_W + 24f), height / (PANEL_H + 20f), maxOf(1f, height / 720f))
+    /** One size, scaled to the window whatever the GUI scale. */
+    private val zoom get() = minOf(width / (PANEL_W + 20f), height / (PANEL_H + 16f), maxOf(1f, height / 540f))
     private val mouseX get() = pointerX / zoom
     private val mouseY get() = pointerY / zoom
+
+    override fun removed() {
+        map?.release()
+        super.removed()
+    }
 
     // --- drawing ---------------------------------------------------------------------------------
 
     override fun content() {
         hits.clear()
-        val open = tween("open", 1f, Motion.SLOW, Easing.ENTRANCE)
+        advance()
         val x = (width / zoom - PANEL_W) / 2
-        val y = (height / zoom - PANEL_H) / 2 + (1f - open) * 10f
+        val y = (height / zoom - PANEL_H) / 2
         Sk.push()
         Sk.scale(zoom)
-        Sk.alpha(open)
-        Glass.panel(x, y, PANEL_W, PANEL_H, RADIUS)
-        header(x, y)
+        Sk.shadow(x, y, PANEL_W, PANEL_H, 0x80000000.toInt(), RADIUS, blur = 30f, dy = 10f)
+        Sk.fill(x, y, PANEL_W, PANEL_H, Look.GROUND, RADIUS)
+        tabs(x, y)
         val top = y + HEADER
-        val bottom = y + PANEL_H - PAD
+        val h = PANEL_H - HEADER - PAD
         when (tab) {
-            Tab.RUN -> RunSummary.last?.takeIf { it.rows.isNotEmpty() }?.let { run(it, x + PAD, top, PANEL_W - PAD * 2, bottom - top) }
-                ?: empty(x, top, bottom)
-            Tab.SETTINGS -> settings(x + PAD, top, PANEL_W - PAD * 2, bottom - top)
+            Tab.RUN -> map?.let { run(it, x + PAD, y, top, h) } ?: empty(x, top, h)
+            Tab.HISTORY -> if (runs.isEmpty()) empty(x, top, h) else history(x + PAD, y, top, h)
+            Tab.SETTINGS -> settings(x + PAD, y, top, h)
         }
         Sk.pop()
     }
 
-    private fun header(x: Float, y: Float) {
-        val result = RunSummary.last
-        Glass.text(if (tab == Tab.RUN) "Clear Score" else "Settings", x + PAD, y + 10f, 16f, 15f, bold = true)
-        val sub = when {
-            tab == Tab.SETTINGS -> "Sighte Addons ${SighteAddons.version()}"
-            result == null -> "No run yet"
-            else -> listOfNotNull(
-                result.floor, RunSummary.time(result.ticks), "${result.roomsCleared} rooms", result.secrets?.let { "$it secrets" },
-            ).joinToString("  ·  ")
-        }
-        Glass.text(sub, x + PAD, y + 28.5f, 10f, 8f, Glass.SECONDARY)
-
-        // The segmented control.
-        val w = 74f
-        val h = 20f
-        val left = x + PANEL_W - PAD - w * 2
-        val top = y + 14f
-        Sk.fill(left, top, w * 2, h, 0x33000000, h / 2)
-        Sk.border(left, top, w * 2, h, 0x1AFFFFFF, h / 2, 0.5f)
-        val at = spring("tab", tab.ordinal.toFloat())
-        val thumb = left + 1.5f + at * w
-        Sk.shadow(thumb, top + 1.5f, w - 3f, h - 3f, 0x40000000, h / 2, blur = 4f, dy = 1f)
-        Sk.gradient(thumb, top + 1.5f, w - 3f, h - 3f, 0x5CFFFFFF, 0x38FFFFFF, radius = h / 2)
-        Sk.border(thumb, top + 1.5f, w - 3f, h - 3f, 0x40FFFFFF, h / 2, 0.5f)
-        for (entry in Tab.entries) {
-            val cell = left + entry.ordinal * w
-            Glass.textCentre(entry.label, cell + w / 2, top, h, 8.5f, if (entry == tab) Glass.LABEL else Glass.SECONDARY, bold = true)
-            hit(cell, top, w, h) { show(entry) }
+    private fun tabs(x: Float, y: Float) {
+        var right = x + PANEL_W - PAD
+        for (entry in Tab.entries.reversed()) {
+            val w = Sk.width(entry.label, 11f, Type.SEMIBOLD)
+            val over = hovered(right - w - 8f, y + 8f, w + 16f, 28f)
+            Look.text(entry.label, right - w, y + 8f, 28f, 11f, if (entry == tab || over) Look.TEXT else Look.FAINT, Type.SEMIBOLD)
+            if (entry == tab) Sk.fill(right - w, y + 31f, w, 2f, Look.TEXT, 1f)
+            hit(right - w - 8f, y + 8f, w + 16f, 28f) { open(entry) }
+            right -= w + 20f
         }
     }
 
-    private fun empty(x: Float, top: Float, bottom: Float) {
-        val middle = (top + bottom) / 2
-        Glass.textCentre("No run yet", x + PANEL_W / 2, middle - 16f, 14f, 13f, bold = true)
-        Glass.textCentre("Finish a Catacombs run and it shows up here.", x + PANEL_W / 2, middle + 2f, 12f, 9f, Glass.SECONDARY)
+    private fun empty(x: Float, top: Float, h: Float) {
+        Look.textCentre("No run yet", x + PANEL_W / 2, top + h / 2 - 24f, 20f, 18f, family = Type.SEMIBOLD)
+        Look.textCentre("Play a Catacombs run and its map shows up here.", x + PANEL_W / 2, top + h / 2, 16f, 11f, Look.SOFT)
     }
 
-    private fun run(result: RunResult, x: Float, y: Float, w: Float, h: Float) {
-        selected = selected.coerceIn(0, result.rows.lastIndex)
-        val left = w * 0.56f
-        val gap = 8f
-        val each = minOf(54f, (h - gap * 0.5f * (result.rows.size - 1)) / result.rows.size)
-        result.rows.forEachIndexed { i, row -> player(result, row, i, x, y + i * (each + gap * 0.5f), left, each) }
-        detail(result.rows[selected], x + left + gap, y, w - left - gap, h)
+    // --- the run ---------------------------------------------------------------------------------
+
+    private fun run(map: RunMap, x: Float, y: Float, top: Float, h: Float) {
+        val run = map.run
+        var at = Look.text(run.floor, x, y + 7f, 30f, 24f, family = Type.CONDENSED) + 10f
+        at = Look.text(RunSummary.time(run.ticks), at, y + 7f, 30f, 16f, Look.TEXT, Type.CONDENSED) + 12f
+        val facts = listOfNotNull(
+            "${run.roomsCleared} rooms", run.floorSecrets?.let { "$it secrets" }, if (run.late) "joined late" else null, if (run.finished) null else "left early",
+        )
+        for (fact in facts) at = Look.text(fact, at, y + 8f, 30f, 10.5f, Look.SOFT) + 10f
+        stepper(x + MAP + GUTTER, y)
+
+        map.layout(x, top, MAP)
+        val pointed = if (scrubbing) null else map.roomAt(mouseX, mouseY)
+        val focus = pointed ?: pinned
+        val row = run.rows.firstOrNull { it.name == player }
+        map.draw(moment, row, focus)
+        hit(x, top, MAP, MAP) {
+            pinned = map.roomAt(mouseX, mouseY).takeIf { it !== pinned }
+            scroll = 0f
+        }
+        timeline(map, x, top + MAP + 8f)
+
+        val right = x + MAP + GUTTER
+        val w = PANEL_W - PAD * 2 - MAP - GUTTER
+        var line = top
+        for (each in run.clearers) {
+            clearer(run, each, map.colour(each.name), right, line, w)
+            line += ROW
+        }
+        run.camp?.let {
+            line += 5f
+            camp(run, it, map.colour(it.name), right, line, w)
+            line += CAMP
+        }
+        line += 10f
+        val left = top + h - line
+        when {
+            focus != null -> room(map, focus, right, line, w, left)
+            row != null -> player(run, row, right, line, w, left)
+            else -> rooms(map, right, line, w, left)
+        }
     }
 
-    private fun player(result: RunResult, row: ClearScore.Row, i: Int, x: Float, y: Float, w: Float, h: Float) {
-        val lift = maxOf(if (i == selected) 1f else 0f, if (hovered(x, y, w, h)) 0.45f else 0f)
-        Glass.card(x, y, w, h, 11f, tween("row$i", lift, Motion.FAST))
-        val colour = 0xFF000000.toInt() or RunSummary.classColour(row.dungeonClass)
-        val inset = 11f
+    /** Which of the kept runs this is, with the way to its neighbours. */
+    private fun stepper(x: Float, y: Float) {
+        val run = runs[index]
+        val end = Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), x + 20f, y + 8f, 28f, 10.5f, Look.SOFT)
+        arrow(x, y + 15f, back = true, enabled = index < runs.lastIndex) { show(index + 1) }
+        arrow(end + 6f, y + 15f, back = false, enabled = index > 0) { show(index - 1) }
+    }
+
+    private fun arrow(x: Float, y: Float, back: Boolean, enabled: Boolean, action: () -> Unit) {
+        val size = 14f
+        val colour = Sk.color(if (!enabled) Look.LINE else if (hovered(x, y, size, size)) Look.TEXT else Look.SOFT)
+        val tip = if (back) x + 5f else x + 9f
+        val tail = if (back) x + 9f else x + 5f
+        Skija.line(tail, y + 3f, tip, y + 7f, 1.6f, colour)
+        Skija.line(tip, y + 7f, tail, y + 11f, 1.6f, colour)
+        if (enabled) hit(x - 3f, y - 5f, size + 6f, size + 10f, action)
+    }
+
+    /** Points are the length of the bar: rooms, then secrets, then crypts. */
+    private fun clearer(run: RunRecord, row: ClearScore.Row, colour: Int, x: Float, y: Float, w: Float) {
+        backing(row, x, y, w, ROW - 2f)
+        Sk.fill(x, y + 5f, 3f, ROW - 12f, colour, 1.5f)
         val score = RunSummary.score(row.score)
-        val scoreW = Glass.width(score, 17f, true)
-        val nameTop = y + h / 2 - 13.5f
-        val room = w - inset * 2 - scoreW - 8f
-        val name = Sk.fit(row.name, room - 40f, 10.5f, Type.SEMIBOLD)
-        Glass.text(name, x + inset, nameTop, 12f, 10.5f, bold = true)
-        Glass.text(row.dungeonClass, x + inset + Glass.width(name, 10.5f, true) + 5f, nameTop, 12.5f, 8f, colour)
-        Glass.textRight(score, x + w - inset, y, h, 17f, bold = true)
-        val grow = tween("bar$i.${System.identityHashCode(result)}", if (result.best > 0) ((row.score ?: 0.0) / result.best).toFloat() else 0f, 650, Easing.ENTRANCE)
-        Glass.bar(x + inset, y + h / 2 + 0.5f, room, 3.5f, grow, colour)
-        val deaths = if (row.deaths > 0) " · ${row.deaths} ${if (row.deaths == 1) "death" else "deaths"}" else ""
-        Glass.text(Sk.fit(RunSummary.detail(row) + deaths, room, 7.5f), x + inset, y + h / 2 + 5.5f, 10f, 7.5f, Glass.SECONDARY)
-        hit(x, y, w, h) { select(i) }
+        Look.textRight(score, x + w - 8f, y, ROW - 2f, 20f, family = Type.CONDENSED)
+        val space = w - 60f
+        val name = Look.text(Sk.fit(row.name, 130f, 12f, Type.SEMIBOLD), x + 11f, y + 3f, 14f, 12f, family = Type.SEMIBOLD)
+        val taken = Look.text(row.dungeonClass, name + 6f, y + 3.5f, 14f, 9.5f, colour)
+        val facts = listOfNotNull(
+            RunSummary.rooms(row), RunSummary.secrets(row),
+            if (row.deaths == 0) null else if (row.deaths == 1) "1 death" else "${row.deaths} deaths",
+            row.bloodSeconds?.let { "%.1fs camp".format(Locale.ROOT, it) },
+        )
+        Look.textRight(Sk.fit(facts.joinToString(", "), x + w - 56f - taken, 9f), x + w - 48f, y + 3.5f, 14f, 9f, Look.SOFT)
+        val full = if (run.best > 0) space / run.best.toFloat() else 0f
+        val grow = tween("grow", 1f, 600, Easing.ENTRANCE)
+        var from = x + 11f
+        val parts = listOf(
+            row.rooms.sumOf { it.points } to 1f, row.secrets * ClearScore.SECRET to 0.55f, row.crypts * ClearScore.SECRET to 0.3f,
+        )
+        for ((points, strength) in parts) {
+            val length = points.toFloat() * full * grow
+            Sk.fill(from, y + 22f, length - 1f, 4f, Look.alpha(colour, strength))
+            from += length
+        }
     }
 
-    private fun detail(row: ClearScore.Row, x: Float, y: Float, w: Float, h: Float) {
-        Glass.card(x, y, w, h, 13f, 0.15f)
-        val inset = 11f
-        Glass.text("Where it came from", x + inset, y + 7f, 12f, 8.5f, Glass.SECONDARY, bold = true)
-        Glass.separator(x + inset, y + 22f, w - inset * 2)
-        val top = y + 24f
-        val view = h - 28f
-        val mage = row.camper && row.dungeonClass.equals("Mage", ignoreCase = true)
-        val lines = ArrayList<Triple<String, String, String>>()
-        row.bloodSeconds?.let {
-            lines.add(Triple("Blood camp", "%.1fs".format(Locale.ROOT, it), points(BloodCamp.points(it))))
+    /** The Mage is not in the ranking: no rooms, no bar, only how long blood took. */
+    private fun camp(run: RunRecord, row: ClearScore.Row, colour: Int, x: Float, y: Float, w: Float) {
+        Sk.fill(x, y, w, CAMP, if (player == row.name || hovered(x, y, w, CAMP)) Look.mix(Look.BLOOD_GROUND, Look.BLOOD, 0.12f) else Look.BLOOD_GROUND, 6f)
+        val seconds = row.bloodSeconds
+        val name = Look.text(Sk.fit(row.name, 130f, 12f, Type.SEMIBOLD), x + 11f, y + 6f, 14f, 12f, family = Type.SEMIBOLD)
+        Look.text("${row.dungeonClass}, blood camp only", name + 6f, y + 6.5f, 14f, 9.5f, colour)
+        hit(x, y, w, CAMP) { choose(row.name) }
+        if (seconds == null) {
+            Look.text(if (run.late) "You joined after blood was opened, so there is no score." else "Blood was never finished, so there is no score.", x + 11f, y + 26f, 14f, 10f, Look.SOFT)
+            return
         }
-        if (!mage) {
-            val rooms = row.rooms.sumOf { it.points }
-            val secrets = row.secrets * ClearScore.SECRET
-            lines.add(Triple("Secrets", if (row.secretsExact) "exact" else "estimated", points(secrets)))
-            val crypts = (row.score ?: 0.0) - rooms - secrets - (row.bloodSeconds?.let(BloodCamp::points) ?: 0.0)
-            if (crypts > 0.005) lines.add(Triple("Crypts", "", points(crypts)))
-            for (r in row.rooms) lines.add(Triple(r.label, if (r.share < 0.995) "${Math.round(r.share * 100)}%" else "", points(r.points)))
+        val grade = BloodCamp.grade(seconds)
+        val shade = 0xFF000000.toInt() or RunSummary.gradeColour(grade)
+        val points = Look.textRight(RunSummary.score(row.score), x + w - 8f, y + 4f, 18f, 20f, family = Type.CONDENSED)
+        Look.textRight("%.1fs".format(Locale.ROOT, seconds), points - 12f, y + 4f, 18f, 14f, Look.TEXT, Type.CONDENSED)
+
+        // The scale runs past both ends, so a record and a disaster still have somewhere to be.
+        val from = BloodCamp.BEST_SECONDS - 2
+        val span = BloodCamp.KICK_SECONDS + 3 - from
+        val barX = x + 11f
+        val barW = w - 19f
+        fun place(at: Double) = barX + ((at - from) / span).toFloat().coerceIn(0f, 1f) * barW
+        var start = from
+        for (step in BloodCamp.GRADES + BloodCamp.Grade(BloodCamp.KICK, from + span)) {
+            val here = step.label == grade
+            val tone = 0xFF000000.toInt() or RunSummary.gradeColour(step.label)
+            val left = place(start)
+            val width = place(step.until) - left - 1f
+            Sk.fill(left, y + 28f, width, 4f, Look.alpha(tone, if (here) 1f else 0.35f))
+            Look.textCentre(step.label, left + width / 2, y + 34f, 11f, 8.5f, if (here) shade else Look.FAINT, if (here) Type.SEMIBOLD else Type.REGULAR)
+            start = step.until
         }
-        val lineH = 14f
-        val note = if (!mage) emptyList() else if (row.bloodSeconds == null) listOf("Blood was never finished,", "so there is no score.")
-        else listOf("The Mage is scored on the camp alone.", "44s or faster is 12 points, 60s is 6.")
-        scrollMax = (lines.size * lineH - view).coerceAtLeast(0f)
-        scroll = scroll.coerceIn(0f, scrollMax)
+        val mark = place(seconds)
+        Sk.fill(mark - 1f, y + 25f, 2f, 10f, Look.TEXT, 1f)
+    }
+
+    private fun backing(row: ClearScore.Row, x: Float, y: Float, w: Float, h: Float) {
+        val on = tween("row.${row.name}", if (player == row.name) 1f else if (hovered(x, y, w, h)) 0.5f else 0f, Motion.FAST)
+        if (on > 0f) Sk.fill(x, y, w, h, Look.alpha(Look.LINE, on), 5f)
+        hit(x, y, w, h) { choose(row.name) }
+    }
+
+    // --- the table below the scores ----------------------------------------------------------------
+
+    /** One line of it: a name, up to two muted columns and the points. */
+    private class Line(val label: String, val first: String, val second: String, val points: String, val colour: Int = Look.TEXT, val action: (() -> Unit)? = null)
+
+    private fun table(title: String, first: String, second: String, lines: List<Line>, x: Float, y: Float, w: Float, h: Float, scrolls: Boolean = true) {
+        Look.text(Sk.fit(title, w - 170f, 11f, Type.SEMIBOLD), x, y, 15f, 11f, family = Type.SEMIBOLD)
+        val columns = floatArrayOf(x + w - 104f, x + w - 54f, x + w - 8f)
+        Look.textRight(first, columns[0], y, 15f, 9f, Look.FAINT)
+        Look.textRight(second, columns[1], y, 15f, 9f, Look.FAINT)
+        Look.textRight("Points", columns[2], y, 15f, 9f, Look.FAINT)
+        Sk.fill(x, y + 17f, w, 1f, Look.LINE)
+        val top = y + 19f
+        val view = h - 19f
+        // A room is often only pointed at in passing, and the list behind it keeps its place.
+        if (scrolls) scrollable(lines.size * LINE, view)
+        val offset = if (scrolls) scroll else 0f
         Sk.clip(x, top, w, view)
-        lines.forEachIndexed { i, (label, meta, value) ->
-            val lineY = top + i * lineH - scroll
-            if (lineY + lineH < top || lineY > top + view) return@forEachIndexed
-            val valueW = Glass.width(value, 8.5f, true)
-            val metaW = if (meta.isEmpty()) 0f else Glass.width(meta, 7.5f) + 6f
-            Glass.text(Sk.fit(label, w - inset * 2 - 30f - metaW, 8.5f), x + inset, lineY, lineH, 8.5f)
-            Glass.textRight(meta, x + w - inset - maxOf(valueW, 24f) - 4f, lineY, lineH, 7.5f, Glass.TERTIARY)
-            Glass.textRight(value, x + w - inset, lineY, lineH, 8.5f, bold = true)
-        }
-        note.forEachIndexed { i, line ->
-            Glass.text(Sk.fit(line, w - inset * 2, 8f), x + inset, top + lines.size * lineH + (if (row.bloodSeconds == null) 4f else 40f) + i * 11f, 11f, 8f, Glass.SECONDARY)
-        }
-        if (mage) row.bloodSeconds?.let { gauge(it, x + inset, top + lineH + 12f, w - inset * 2) }
-        Sk.unclip()
-        if (scrollMax > 0f) {
-            val thumb = view * view / (view + scrollMax)
-            Sk.fill(x + w - 4.5f, top + (view - thumb) * scroll / scrollMax, 2f, thumb, 0x4DFFFFFF, 1f)
-        }
-    }
-
-    /** Where this camp lies between the best and a slow one. */
-    private fun gauge(seconds: Double, x: Float, y: Float, w: Float) {
-        val from = BloodCamp.BEST_SECONDS
-        val to = BloodCamp.SLOW_SECONDS
-        val h = 5f
-        Sk.gradient(x, y, w / 2 + 1f, h, Glass.GREEN, Glass.ORANGE, vertical = false, radius = h / 2)
-        Sk.gradient(x + w / 2 - 1f, y, w / 2 + 1f, h, Glass.ORANGE, Glass.RED, vertical = false, radius = h / 2)
-        // Covers the two rounded ends that meet in the middle.
-        Sk.fill(x + w / 2 - h, y, h * 2, h, Glass.ORANGE)
-        val at = tween("gauge", ((seconds - from) / (to - from)).toFloat().coerceIn(0f, 1f), 650, Easing.ENTRANCE)
-        val knob = 10f
-        val knobX = x + at * (w - knob)
-        Sk.shadow(knobX, y + h / 2 - knob / 2, knob, knob, 0x70000000, knob / 2, blur = 3f, dy = 1f)
-        Sk.fill(knobX, y + h / 2 - knob / 2, knob, knob, Glass.LABEL, knob / 2)
-        Glass.text("44s", x, y + 8f, 10f, 7.5f, Glass.TERTIARY)
-        Glass.textRight("60s", x + w, y + 8f, 10f, 7.5f, Glass.TERTIARY)
-    }
-
-    private fun points(value: Double) = "%.2f".format(Locale.ROOT, value)
-
-    private fun settings(x: Float, y: Float, w: Float, h: Float) {
-        val rowH = 30f
-        val total = groups.sumOf { (_, rows) -> (18f + rows.size * rowH + 6f).toDouble() }.toFloat() + rowH
-        scrollMax = (total - h).coerceAtLeast(0f)
-        scroll = scroll.coerceIn(0f, scrollMax)
-        Sk.clip(x - 2f, y, w + 4f, h)
-        var at = y - scroll
-        for ((title, rows) in groups) {
-            Glass.text(title, x + 11f, at + 3f, 13f, 8.5f, Glass.SECONDARY, bold = true)
-            at += 18f
-            val extra = if (title == "Debug") 1 else 0
-            Glass.card(x, at, w, (rows.size + extra) * rowH, 11f, 0.15f)
-            rows.forEachIndexed { i, setting ->
-                if (i > 0) Glass.separator(x + 11f, at, w - 11f)
-                row(setting, x, at, w, rowH, y, h)
-                at += rowH
+        lines.forEachIndexed { i, line ->
+            val at = top + i * LINE - offset
+            if (at + LINE < top || at > top + view) return@forEachIndexed
+            if (line.action != null) {
+                if (hovered(x, at, w, LINE) && mouseY in top..top + view) Sk.fill(x, at, w, LINE, Look.RAISED, 3f)
+                clippedHit(x, at, w, LINE, top, view, line.action)
             }
-            if (extra == 1) {
-                Glass.separator(x + 11f, at, w - 11f)
-                val over = hovered(x, at, w, rowH)
-                Glass.text("Open debug folder", x + 11f, at, rowH, 9.5f, if (over) 0xFF64B5FF.toInt() else Glass.BLUE)
-                clippedHit(x, at, w, rowH, y, h) { openFolder() }
-                at += rowH
-            }
-            at += 6f
+            Look.text(Sk.fit(line.label, w - 150f, 10f), x + 3f, at, LINE, 10f, line.colour)
+            Look.textRight(line.first, columns[0], at, LINE, 11f, Look.SOFT, Type.CONDENSED)
+            Look.textRight(line.second, columns[1], at, LINE, 11f, Look.SOFT, Type.CONDENSED)
+            Look.textRight(line.points, columns[2], at, LINE, 11f, if (line.points == NOTHING) Look.FAINT else Look.TEXT, Type.CONDENSED)
         }
         Sk.unclip()
-        if (scrollMax > 0f) {
-            val thumb = h * h / (h + scrollMax)
-            Sk.fill(x + w + 5f, y + (h - thumb) * scroll / scrollMax, 2f, thumb, 0x4DFFFFFF, 1f)
+        if (scrolls) scrollbar(x + w + 3f, top, view)
+    }
+
+    private fun rooms(map: RunMap, x: Float, y: Float, w: Float, h: Float) {
+        val rooms = map.run.rooms.filter { it.score.worth > 0.0 }.sortedBy { it.clearedAt ?: Int.MAX_VALUE }
+        table("Rooms in the order they were cleared", "Cleared", "Players", rooms.map { room ->
+            Line(
+                room.label, room.clearedAt?.let(RunSummary::time) ?: NOTHING, map.run.shares(room).size.let { if (it == 0) NOTHING else "$it" },
+                if (room.score.cleared) points(room.score.worth) else NOTHING,
+            ) { pinned = room; scroll = 0f }
+        }, x, y, w, h)
+    }
+
+    private fun room(map: RunMap, room: RunRecord.Room, x: Float, y: Float, w: Float, h: Float) {
+        val run = map.run
+        val lines = run.players.filter { (room.score.allTicks[it.name] ?: 0) > 0 }
+            .sortedByDescending { room.score.clearTicks[it.name] ?: 0 }
+            .map { each ->
+                val before = room.score.clearTicks[each.name] ?: 0
+                Line(
+                    each.name, RunSummary.time(before), RunSummary.time((room.score.allTicks[each.name] ?: 0) - before),
+                    run.points(room, each.name)?.let(::points) ?: NOTHING, map.colour(each.name),
+                )
+            }
+        val worth = if (room.score.cleared && room.score.worth > 0.0) ", worth ${points(room.score.worth)}" else ""
+        val found = if (room.score.maxSecrets > 0) ", ${room.score.secrets} of ${room.score.maxSecrets} secrets seen" else ""
+        table(room.label, "Until clear", "After", lines, x, y, w, h - 18f, scrolls = false)
+        val state = when {
+            room.preCleared -> "Already cleared when somebody first came by$found"
+            room.clearedAt != null -> "Cleared at ${RunSummary.time(room.clearedAt)}$worth$found"
+            room.score.worth <= 0.0 -> "Nothing to clear here"
+            else -> "Not cleared$found"
+        }
+        Look.text(Sk.fit(state, w, 9.5f), x + 3f, minOf(y + 24f + lines.size * LINE, y + h - 14f), 14f, 9.5f, Look.SOFT)
+    }
+
+    private fun player(run: RunRecord, row: ClearScore.Row, x: Float, y: Float, w: Float, h: Float) {
+        val lines = ArrayList<Line>()
+        if (row.campOnly) {
+            lines.add(Line("Blood camp", row.bloodSeconds?.let { "%.1fs".format(Locale.ROOT, it) } ?: NOTHING, "", row.score?.let(::points) ?: NOTHING))
+        } else {
+            row.bloodSeconds?.let { lines.add(Line("Blood camp", "%.1fs".format(Locale.ROOT, it), "", points(BloodCamp.points(it)))) }
+            val sure = if (row.secretsExact) "Secrets" else "Secrets, estimated"
+            lines.add(Line(sure, "", "${Math.round(row.secrets)}", points(row.secrets * ClearScore.SECRET)))
+            if (row.crypts > 0.0) lines.add(Line("Crypts", "", "%.1f".format(Locale.ROOT, row.crypts), points(row.crypts * ClearScore.SECRET)))
+        }
+        val visited = run.rooms.filter { (it.score.allTicks[row.name] ?: 0) >= ClearScore.MIN_TICKS || run.points(it, row.name) != null }
+        fun earned(room: RunRecord.Room) = run.points(room, row.name) ?: 0.0
+        for (room in visited.sortedWith(compareByDescending<RunRecord.Room> { earned(it) }.thenByDescending { it.score.allTicks[row.name] ?: 0 })) {
+            val got = earned(room)
+            lines.add(
+                Line(
+                    room.label, RunSummary.time(room.score.allTicks[row.name] ?: 0),
+                    if (got > 0.0) "${Math.round(got / room.score.worth * 100)}%" else "",
+                    if (got > 0.0) points(got) else NOTHING, if (got > 0.0) Look.TEXT else Look.SOFT,
+                ) { pinned = room; scroll = 0f },
+            )
+        }
+        table(if (row.campOnly) "Where ${row.name} was" else "What ${row.name} got points for", "Time", if (row.campOnly) "" else "Share", lines, x, y, w, h)
+    }
+
+    // --- the timeline ----------------------------------------------------------------------------
+
+    private fun timeline(map: RunMap, x: Float, y: Float) {
+        val run = map.run
+        val h = 22f
+        val playing = speed > 0f
+        val over = hovered(x, y, h, h)
+        Skija.circle(x + h / 2, y + h / 2, h / 2, Sk.color(if (over) Look.TEXT else Look.LINE))
+        val ink = if (over) Look.GROUND else Look.TEXT
+        if (playing) {
+            Sk.fill(x + 7.5f, y + 7f, 2.6f, 8f, ink)
+            Sk.fill(x + 12f, y + 7f, 2.6f, 8f, ink)
+        } else {
+            Skija.polygon(floatArrayOf(x + 8.5f, y + 6.5f, x + 15.5f, y + 11f, x + 8.5f, y + 15.5f), Sk.color(ink), 0f)
+        }
+        hit(x, y, h, h) { play() }
+
+        trackX = x + h + 10f
+        trackW = MAP - h - 10f - 34f
+        val middle = y + h / 2
+        fun place(tick: Float) = trackX + (tick / run.clearTicks).coerceIn(0f, 1f) * trackW
+        Sk.fill(trackX, middle - 1.5f, trackW, 3f, Look.LINE, 1.5f)
+        val from = run.bloodOpenAt?.toFloat()
+        if (from != null) {
+            val to = (run.bloodDoneAt ?: run.clearTicks).toFloat()
+            Sk.fill(place(from), middle - 1.5f, place(to) - place(from), 3f, Look.alpha(Look.BLOOD, 0.75f))
+        }
+        val now = place(moment)
+        for (room in run.rooms) {
+            val at = room.clearedAt?.toFloat() ?: continue
+            Sk.fill(place(at) - 0.5f, middle - 7f, 1f, 4f, if (at <= moment) Look.SOFT else Look.LINE)
+        }
+        for (death in run.deaths) {
+            if (death.at > run.clearTicks) continue
+            val at = place(death.at.toFloat())
+            val colour = Sk.color(map.colour(death.player))
+            Skija.line(at - 2f, middle + 4f, at + 2f, middle + 8f, 1.2f, colour)
+            Skija.line(at + 2f, middle + 4f, at - 2f, middle + 8f, 1.2f, colour)
+        }
+        Sk.fill(now - 1.5f, middle - 6f, 3f, 12f, Look.TEXT, 1.5f)
+        Look.textRight(RunSummary.time(moment.toInt()), x + MAP, y, h, 13f, family = Type.CONDENSED)
+        hit(trackX - 5f, y, trackW + 10f, h) {
+            scrubbing = true
+            scrub()
         }
     }
 
-    private fun row(setting: Setting, x: Float, y: Float, w: Float, h: Float, clipY: Float, clipH: Float) {
-        val hover = tween("set.${setting.title}", if (hovered(x, y, w, h)) 1f else 0f, Motion.FAST)
-        if (hover > 0f) Sk.fill(x + 2f, y + 2f, w - 4f, h - 4f, Glass.alpha(-1, 0.05f * hover), 9f)
-        Glass.text(setting.title, x + 11f, y + 4f, 12f, 9.5f)
-        Glass.text(Sk.fit(setting.caption, w - 30f - Glass.SWITCH_W, 7.5f), x + 11f, y + 15.5f, 10f, 7.5f, Glass.SECONDARY)
-        Glass.switch(x + w - 11f - Glass.SWITCH_W, y + (h - Glass.SWITCH_H) / 2, spring("sw.${setting.title}", if (setting.get()) 1f else 0f))
-        clippedHit(x, y, w, h, clipY, clipH) {
-            setting.set(!setting.get())
-            Config.save()
+    private fun scrub() {
+        speed = 0f
+        val run = map?.run ?: return
+        moment = ((mouseX - trackX) / trackW).coerceIn(0f, 1f) * run.clearTicks
+    }
+
+    private fun play() {
+        val run = map?.run ?: return
+        if (speed > 0f) {
+            speed = 0f
+            return
         }
+        if (moment >= run.clearTicks) moment = 0f
+        speed = PLAY_SPEED
+    }
+
+    private fun advance() {
+        val passed = (Clock.nowMs - lastMs).coerceIn(0.0, 100.0)
+        lastMs = Clock.nowMs
+        if (scrubbing) scrub()
+        if (speed <= 0f) return
+        val end = map?.run?.clearTicks?.toFloat() ?: return
+        moment = (moment + (passed / 50.0 * speed).toFloat()).coerceAtMost(end)
+        if (moment >= end) speed = 0f
+    }
+
+    // --- history ---------------------------------------------------------------------------------
+
+    private fun history(x: Float, y: Float, top: Float, h: Float) {
+        Look.text("History", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
+        val w = PANEL_W - PAD * 2
+        val columns = floatArrayOf(x + 178f, x + 250f, x + 326f, x + 402f, x + 490f, x + 590f)
+        val heads = listOf("Time", "Rooms", "Secrets", "Your score", "Best clearer")
+        heads.forEachIndexed { i, head -> Look.textRight(head, columns[i], top, 16f, 9.5f, Look.FAINT) }
+        Look.text("Blood camp", columns[5], top, 16f, 9.5f, Look.FAINT)
+        Sk.fill(x, top + 18f, w, 1f, Look.LINE)
+        val from = top + 20f
+        val view = h - 20f
+        val rowH = 26f
+        scrollable(runs.size * rowH, view)
+        Sk.clip(x, from, w, view)
+        runs.forEachIndexed { i, run ->
+            val at = from + i * rowH - scroll
+            if (at + rowH < from || at > from + view) return@forEachIndexed
+            if (hovered(x, at, w, rowH) && mouseY in from..from + view) Sk.fill(x, at, w, rowH, Look.RAISED, 4f)
+            Look.text(run.floor, x + 6f, at, rowH, 14f, family = Type.CONDENSED)
+            Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), x + 38f, at, rowH, 10.5f, Look.SOFT)
+            val own = run.rows.firstOrNull { it.name == run.self }
+            val values = listOf(
+                if (run.finished) RunSummary.time(run.ticks) else "left early", "${run.roomsCleared}", run.floorSecrets?.toString() ?: NOTHING,
+                own?.let { RunSummary.score(it.score) } ?: NOTHING, RunSummary.score(run.best),
+            )
+            values.forEachIndexed { c, value ->
+                Look.textRight(value, columns[c], at, rowH, 13f, if (c == 3) Look.TEXT else Look.SOFT, Type.CONDENSED)
+            }
+            val camp = run.rows.firstOrNull { it.camper }?.takeIf { it.bloodSeconds != null }
+            if (camp != null) {
+                val seconds = camp.bloodSeconds!!
+                val grade = BloodCamp.grade(seconds)
+                val end = Look.text("%.1fs".format(Locale.ROOT, seconds), columns[5], at, rowH, 13f, Look.SOFT, Type.CONDENSED)
+                val after = Look.text(grade, end + 6f, at, rowH, 11f, 0xFF000000.toInt() or RunSummary.gradeColour(grade), Type.SEMIBOLD)
+                Look.text(Sk.fit(camp.name, x + w - after - 8f, 10f), after + 6f, at, rowH, 10f, Look.FAINT)
+            }
+            clippedHit(x, at, w, rowH, from, view) {
+                show(i)
+                open(Tab.RUN)
+            }
+        }
+        Sk.unclip()
+        scrollbar(x + w + 3f, from, view)
+    }
+
+    // --- settings --------------------------------------------------------------------------------
+
+    private fun settings(x: Float, y: Float, top: Float, h: Float) {
+        Look.text("Settings", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
+        val w = PANEL_W - PAD * 2
+        val rowH = 44f
+        var at = top
+        for (setting in settings) {
+            val over = hovered(x, at, w, rowH)
+            if (over) Sk.fill(x - 8f, at, w + 16f, rowH - 2f, Look.RAISED, 5f)
+            Look.text(setting.title, x, at + 6f, 15f, 12f, family = Type.SEMIBOLD)
+            Look.text(Sk.fit(setting.caption, w - 70f, 10f), x, at + 21f, 14f, 10f, Look.SOFT)
+            Look.switch(x + w - Look.SWITCH_W, at + (rowH - 2f - Look.SWITCH_H) / 2, spring(setting.title, if (setting.get()) 1f else 0f))
+            hit(x, at, w, rowH) {
+                setting.set(!setting.get())
+                Config.save()
+            }
+            at += rowH
+        }
+        val label = "Open debug folder"
+        val button = Sk.width(label, 11f, Type.SEMIBOLD) + 24f
+        val over = hovered(x, at + 8f, button, 26f)
+        Sk.fill(x, at + 8f, button, 26f, if (over) Look.TEXT else Look.LINE, 5f)
+        Look.textCentre(label, x + button / 2, at + 8f, 26f, 11f, if (over) Look.GROUND else Look.TEXT, Type.SEMIBOLD)
+        hit(x, at + 8f, button, 26f) { openFolder() }
+        Look.text("Sighte Addons ${SighteAddons.version()}", x, top + h - 14f, 14f, 9.5f, Look.FAINT)
     }
 
     private fun openFolder() {
@@ -281,6 +508,35 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         } catch (e: Exception) {
             SighteAddons.LOGGER.warn("Could not open {}", RunLog.DIR, e)
         }
+    }
+
+    // --- state -----------------------------------------------------------------------------------
+
+    /** Opens run [i] and draws its routes in once, from the first step to the last. */
+    private fun show(i: Int) {
+        val run = runs.getOrNull(i) ?: return
+        map?.release()
+        map = RunMap(run)
+        index = i
+        player = null
+        pinned = null
+        scroll = 0f
+        lastMs = Clock.nowMs
+        tweens.remove("grow")
+        moment = if (Motion.reduceMotion) run.clearTicks.toFloat() else 0f
+        speed = if (Motion.reduceMotion) 0f else run.clearTicks / REVEAL_TICKS
+    }
+
+    private fun open(next: Tab) {
+        if (tab == next) return
+        tab = next
+        scroll = 0f
+    }
+
+    private fun choose(name: String) {
+        player = if (player == name) null else name
+        pinned = null
+        scroll = 0f
     }
 
     // --- input -----------------------------------------------------------------------------------
@@ -299,15 +555,15 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun hovered(x: Float, y: Float, w: Float, h: Float) =
         mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h
 
-    private fun show(next: Tab) {
-        if (tab == next) return
-        tab = next
-        scroll = 0f
+    private fun scrollable(content: Float, view: Float) {
+        scrollMax = (content - view).coerceAtLeast(0f)
+        scroll = scroll.coerceIn(0f, scrollMax)
     }
 
-    private fun select(row: Int) {
-        selected = row
-        scroll = 0f
+    private fun scrollbar(x: Float, y: Float, view: Float) {
+        if (scrollMax <= 0f) return
+        val thumb = view * view / (view + scrollMax)
+        Sk.fill(x, y + (view - thumb) * scroll / scrollMax, 2.5f, thumb, Look.FAINT, 1.2f)
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
@@ -322,19 +578,40 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         return super.mouseClicked(event, doubleClick)
     }
 
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        scrubbing = false
+        return super.mouseReleased(event)
+    }
+
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        scroll = (scroll - scrollY.toFloat() * 16f).coerceIn(0f, scrollMax)
+        scroll = (scroll - scrollY.toFloat() * 18f).coerceIn(0f, scrollMax)
         return true
     }
 
     override fun keyPressed(event: KeyEvent): Boolean {
-        when (event.input()) {
-            InputConstants.KEY_TAB, InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> show(Tab.entries[1 - tab.ordinal])
-            InputConstants.KEY_UP -> if (tab == Tab.RUN) select((selected - 1).coerceAtLeast(0))
-            InputConstants.KEY_DOWN -> if (tab == Tab.RUN) select(selected + 1)
+        val key = event.input()
+        if (key == InputConstants.KEY_TAB) {
+            open(Tab.entries[(tab.ordinal + 1) % Tab.entries.size])
+            return true
+        }
+        if (tab != Tab.RUN || map == null) return super.keyPressed(event)
+        when (key) {
+            InputConstants.KEY_LEFT -> if (index < runs.lastIndex) show(index + 1)
+            InputConstants.KEY_RIGHT -> if (index > 0) show(index - 1)
+            InputConstants.KEY_UP -> step(-1)
+            InputConstants.KEY_DOWN -> step(1)
+            InputConstants.KEY_SPACE -> play()
             else -> return super.keyPressed(event)
         }
         return true
+    }
+
+    /** Up and down go through the players, with everybody at once in between. */
+    private fun step(by: Int) {
+        val names = listOf(null) + (map?.run?.rows?.map { it.name } ?: return)
+        player = names[Math.floorMod(names.indexOf(player) + by, names.size)]
+        pinned = null
+        scroll = 0f
     }
 
     private fun tween(key: String, target: Float, ms: Int, easing: Easing = Easing.STANDARD): Float {
@@ -350,10 +627,26 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     }
 
     private companion object {
-        const val PANEL_W = 500f
-        const val PANEL_H = 336f
-        const val RADIUS = 22f
-        const val PAD = 14f
+        const val PANEL_W = 772f
+        const val PANEL_H = 456f
+        const val RADIUS = 10f
+        const val PAD = 16f
         const val HEADER = 44f
+        const val MAP = 366f
+        const val GUTTER = 22f
+        const val ROW = 34f
+        const val CAMP = 50f
+        const val LINE = 15f
+        const val NOTHING = "–"
+
+        /** Playback: a minute of the run in six seconds. */
+        const val PLAY_SPEED = 10f
+
+        /** The routes draw in within a second and a bit, however long the run was. */
+        const val REVEAL_TICKS = 24f
+
+        val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault())
+
+        fun points(value: Double) = "%.2f".format(Locale.ROOT, value)
     }
 }

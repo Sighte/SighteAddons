@@ -12,12 +12,23 @@ jar into `mods/`.
 
 ## What you see
 
-When a run ends, a headline and one line per player appear in chat: score, bar, name, rooms, secrets,
-deaths. Hover a line for the rooms behind it.
+When a run ends, a headline and one line per clearer appear in chat: score, bar, name, rooms, secrets,
+deaths. Hover a line for the rooms behind it, click the headline for the map. The Mage has a line of
+their own below: how long blood took, and the grade for it.
+
+`/sa` opens the **map of the run**: the dungeon as it was, with everybody's route in the colour of their
+class.
+
+- Pick a player, and the map shows what they got in each room and how long they were in it.
+- Point at a room to see who was there, before and after the clear, and what it paid them.
+- Drag the timeline or press play to watch the run again. Red is the blood camp, crosses are deaths.
+- Arrow keys: up and down for the players, left and right for the runs. Space plays, Tab changes the page.
+
+The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are listed under History.
 
 | Command | |
 |---|---|
-| `/sa` | the last run in full |
+| `/sa` | the map and the scores of the last run |
 | `/sa settings` | the settings |
 | `/sa score` | the standings right now, in chat |
 
@@ -28,7 +39,9 @@ deaths. Hover a line for the rooms behind it.
 - each cleared room's worth, split by how long each player was in it *before* it was cleared. Less than
   a second, or less than 15 % of the longest stay, is walking through;
 - 0.25 per secret;
-- 0.25 for each of the run's first five crypts, by who was in the room.
+- 0.25 for each of the run's first five crypts, by who stood there when it broke.
+
+The Mage on the way to blood is left out of all three, so nobody loses points by clearing next to them.
 
 | Room | Worth |
 |---|---|
@@ -43,12 +56,19 @@ Ordinary rooms and puzzles move from there towards their measured clear time, if
 **The Mage** gets the blood camp and nothing else, from the door opening to "You may pass.", in
 Hypixel's own ticks:
 
-| Camp | Score |
-|---|---|
-| 44 s or faster | 12 |
-| 52 s | 9 |
-| 60 s | 6 |
-| slower | halved every further 16 s |
+| Camp | Grade | Points |
+|---|---|---|
+| 45 s or faster | S+ | 12 |
+| 47 s | S | 10.2 |
+| 49 s | A | 8.4 |
+| 51 s | B | 6.6 |
+| 53 s | C | 4.8 |
+| 55 s | D | 3 |
+| up to 60 s | F | falling to 0 |
+| slower | Kick | 0 |
+
+The Mage is not ranked against the clearers. Past 60 seconds the chat line offers `/p kick`: clicking
+it only types the command, sending it is up to you.
 
 If somebody else camps, they get those points on top of their rooms and the Mage is scored as a clearer.
 
@@ -58,7 +78,7 @@ an estimate from who was in which room, marked `~`, which adds up to the party's
 
 ## What leaves your machine
 
-No run, no score and no log is ever uploaded. There is one request, and a switch for it:
+No run, no route, no score and no log is ever uploaded. There is one request, and a switch for it:
 
 - **Secret lookup** (on by default) asks this project's API proxy for the lifetime secret total of each
   party member, before and after the run. It sends their UUIDs and nothing else. If the proxy does not
@@ -99,6 +119,6 @@ Class names are Mojmap; there is no `mappings` line in `build.gradle` on purpose
 - [Skyblocker](https://github.com/SkyblockerMod/Skyblocker) (LGPL-3.0): reference for the grid maths, map
   colours and checkmark scan. No code copied.
 - [BlackSkija](https://github.com/DreamcastERA1/BlackSkija) renders the screen. See `LICENSE-Skija`.
-- [Inter](https://github.com/rsms/inter) (OFL-1.1) is the typeface. See `LICENSE-Inter`.
+- [Barlow](https://github.com/jpt/barlow) (OFL-1.1) is the typeface. See `LICENSE-Barlow`.
 
 MIT, except where the above says otherwise. See `LICENSE`.

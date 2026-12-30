@@ -57,24 +57,56 @@ class PartyTrackerTest {
     @Test
     fun `markers go to hidden players in order`() {
         val markers = listOf(Point(0.0, 0.0), Point(room, 0.0), Point(0.0, room))
-        assertEquals(listOf(0, 1, 2), PartyTracker.match(emptyList(), 3, markers))
+        assertEquals(listOf(0, 1, 2), PartyTracker.free(emptyList(), markers))
     }
 
     @Test
     fun `a player who is seen takes their own marker out`() {
         val markers = listOf(Point(0.0, 0.0), Point(room * 2, 0.0), Point(0.0, room * 2))
-        assertEquals(listOf(0, 2), PartyTracker.match(listOf(Point(room * 2 + 3, 1.0)), 2, markers))
+        assertEquals(listOf(0, 2), PartyTracker.free(listOf(Point(room * 2 + 3, 1.0)), markers))
     }
 
     @Test
-    fun `counts that disagree place nobody`() {
-        assertNull(PartyTracker.match(emptyList(), 2, listOf(Point(0.0, 0.0))))
-        assertNull(PartyTracker.match(listOf(Point(500.0, 0.0)), 1, listOf(Point(0.0, 0.0), Point(room, 0.0))))
+    fun `with a marker missing, those who can be followed still are`() {
+        assertEquals(listOf(0, 1), PartyTracker.free(listOf(Point(500.0, 0.0)), listOf(Point(0.0, 0.0), Point(room, 0.0))))
+        val markers = listOf(Point(100.0, 0.0), Point(3.0, 0.0))
+        assertEquals(mapOf(0 to 1, 2 to 0), PartyTracker.nearest(listOf(Point(0.0, 0.0), null, Point(95.0, 0.0)), markers))
+        assertEquals(emptyMap<Int, Int>(), PartyTracker.nearest(listOf(Point(50.0, 0.0)), markers))
     }
 
     @Test
     fun `two seen players side by side each take one marker`() {
         val markers = listOf(Point(0.0, 0.0), Point(2.0, 0.0), Point(100.0, 0.0))
-        assertEquals(listOf(2), PartyTracker.match(listOf(Point(1.9, 0.0), Point(1.0, 0.0)), 1, markers))
+        assertEquals(listOf(2), PartyTracker.free(listOf(Point(1.9, 0.0), Point(1.0, 0.0)), markers))
+    }
+
+    @Test
+    fun `markers that trade places for a moment move nobody, a leap does`() {
+        val member = Member("A")
+        fun sample(x: Double, at: Int) = PartyTracker.believable(member, Point(x, 0.0), at).also { if (it) PartyTracker.place(member, x, 0.0, at) }
+        assertTrue(sample(0.0, 0))
+        assertTrue(sample(10.0, 4))
+        assertFalse(sample(70.0, 8))
+        assertTrue(sample(12.0, 12))
+        assertFalse(sample(100.0, 16))
+        assertTrue(sample(104.0, 20))
+        // Long unseen: there is nothing to doubt it by.
+        assertTrue(sample(0.0, 200))
+    }
+
+    @Test
+    fun `one player without a marker does not cost the others theirs, even when they leap`() {
+        val (ahead, clearing) = listOf(Member("Ahead"), Member("Clearing"))
+        fun sample(at: Int, vararg x: Double) = PartyTracker.follow(listOf(ahead, clearing), x.map { Point(it, 0.0) }, at)
+        sample(0, 0.0, 100.0)
+        sample(4, 104.0)
+        assertEquals(104.0, clearing.last!!.x)
+        assertEquals(0.0, ahead.last!!.x)
+        for (i in 0..9) sample(8 + i * 4, 200.0)
+        assertEquals(200.0, clearing.last!!.x)
+        assertEquals(0.0, ahead.last!!.x)
+        // Back again, and the order counts once more.
+        for (i in 0..2) sample(100 + i * 4, 3.0, 204.0)
+        assertEquals(listOf(3.0, 204.0), listOf(ahead.last!!.x, clearing.last!!.x))
     }
 }

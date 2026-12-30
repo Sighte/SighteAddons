@@ -17,6 +17,15 @@ class Member(val name: String) {
     var cell: Pos? = null
     var seenAt = Int.MIN_VALUE
 
+    val track = Track()
+
+    /** The last position, and a marker far away from it that still has to prove itself. */
+    internal var last: PartyTracker.Point? = null
+    internal var doubtful: PartyTracker.Point? = null
+
+    /** Alive, but without a marker on the map. */
+    internal var absent = false
+
     /** When chat last said this player died or was revived. */
     var chatAt = Int.MIN_VALUE
 }
@@ -28,8 +37,8 @@ class Member(val name: String) {
  * 1. the local player's own coordinates;
  * 2. a teammate's own entity, whenever it is loaded - exact, and it carries their name;
  * 3. their marker on the dungeon map, which works at any distance but is anonymous. Markers come in tab
- *    order, so they can be counted off - after the ones belonging to teammates known from 2. are taken
- *    out, which is what keeps one dead or missing player from shifting everybody else by a room.
+ *    order, so they can be counted off. When one is missing, the ones belonging to teammates known from
+ *    2. are taken out first, which keeps that player from shifting everybody else by a room.
  */
 object PartyTracker {
     /** `[42] [MVP+] Name (Berserk VII)`. The rank class is `[^\]]+` because of the `+`. */
@@ -46,6 +55,9 @@ object PartyTracker {
     /** Blocks a map marker may lag behind the player it belongs to. */
     private const val MARKER_REACH = 24.0
 
+    /** Blocks between two samples beyond which a marker needs confirming. */
+    private const val LEAP = 36.0
+
     private val slots = arrayOfNulls<Member>(5)
     private val byName = LinkedHashMap<String, Member>()
 
@@ -58,6 +70,20 @@ object PartyTracker {
     var crypts: Int? = null
         private set
 
+    class Death(val at: Int, val player: String)
+
+    private val deaths = ArrayList<Death>()
+
+    /** How often each source placed somebody, for the debug file. */
+    private var bySelf = 0
+    private var byEntity = 0
+    private var byMarker = 0
+    private var unplaced = 0
+
+    fun deaths(): List<Death> = deaths
+
+    fun logSources() = RunLog.event("sources", "self" to bySelf, "entity" to byEntity, "marker" to byMarker, "unplaced" to unplaced)
+
     fun members(): Collection<Member> = byName.values
 
     fun member(name: String): Member? = byName[name]
@@ -68,6 +94,11 @@ object PartyTracker {
         self = null
         floorSecrets = null
         crypts = null
+        deaths.clear()
+        bySelf = 0
+        byEntity = 0
+        byMarker = 0
+        unplaced = 0
     }
 
     // --- the tab list, once a second -------------------------------------------------------------
@@ -127,6 +158,7 @@ object PartyTracker {
     private fun died(member: Member, source: String) {
         member.alive = false
         member.deaths++
+        deaths.add(Death(DungeonSession.runTicks, member.name))
         RunLog.event("death", "player" to RunLog.alias(member.name), "source" to source)
     }
 
@@ -150,19 +182,63 @@ object PartyTracker {
                 hidden.add(member)
                 continue
             }
-            place(member, DungeonGrid.physicalRoomPos(entity.x, entity.z), at)
+            // Done clearing. Where they are now is not on this map.
+            if (DungeonSession.atBoss(DungeonSession.floor, entity.x, entity.z)) continue
+            place(member, entity.x, entity.z, at)
+            if (mine) bySelf++ else byEntity++
             if (!mine) seen.add(Point(entity.x, entity.z))
         }
         if (hidden.isNotEmpty()) {
             val markers = markers(map)
-            match(seen, hidden.size, markers)?.forEachIndexed { i, marker ->
-                place(hidden[i], DungeonGrid.physicalRoomPos(markers[marker].x, markers[marker].z), at)
-            }
+            val others = slots.filter { it != null && it.alive && it.name != self }
+            // A marker for everybody: the order settles it. Guessing by distance would let two players who stand
+            // together swap markers, and shift everybody between them in the list.
+            val left = if (markers.size == others.size) hidden.map { markers[others.indexOf(it)] } else free(seen, markers).map { markers[it] }
+            follow(hidden, left, at)
         }
         return slots.filterNotNull().filter { it.alive && at - it.seenAt.toLong() <= CARRY_TICKS }
     }
 
-    private fun place(member: Member, cell: Pos, at: Int) {
+    /**
+     * Hands the markers that are left to the players nobody can see. Both are in tab order, so equal numbers
+     * settle it. Otherwise somebody has no marker, for one because they went ahead to the boss: they are the
+     * one nobody's marker carries on from, and stay out of the count until it is right again.
+     */
+    internal fun follow(hidden: List<Member>, free: List<Point>, at: Int) {
+        if (free.size >= hidden.size) hidden.forEach { it.absent = false }
+        val there = hidden.filterNot { it.absent }
+        if (there.size == free.size) {
+            byMarker += there.size
+            unplaced += hidden.size - there.size
+            there.forEachIndexed { i, member -> if (believable(member, free[i], at)) place(member, free[i].x, free[i].z, at) }
+            return
+        }
+        val near = nearest(hidden.map { m -> m.last?.takeIf { at - m.seenAt.toLong() <= CARRY_TICKS } }, free)
+        byMarker += near.size
+        unplaced += hidden.size - near.size
+        for ((i, marker) in near) place(hidden[i], free[marker].x, free[marker].z, at)
+        if (free.size < hidden.size && near.size == free.size) hidden.forEachIndexed { i, member -> member.absent = i !in near }
+    }
+
+    /**
+     * Whether a marker may move [member] there. A leap across the map is real and stays where it is; when
+     * two markers trade places in the list for a moment, both players seem to leap and leap back. So a
+     * jump counts from the second sample that agrees with it.
+     */
+    internal fun believable(member: Member, marker: Point, at: Int): Boolean {
+        val last = member.last
+        val far = last != null && at - member.seenAt.toLong() <= CARRY_TICKS && last.distanceSquared(marker) > LEAP * LEAP
+        val doubtful = member.doubtful
+        member.doubtful = if (far) marker else null
+        return !far || (doubtful != null && doubtful.distanceSquared(marker) <= LEAP * LEAP)
+    }
+
+    internal fun place(member: Member, x: Double, z: Double, at: Int) {
+        member.track.add(at, x, z)
+        member.last = Point(x, z)
+        member.doubtful = null
+        member.absent = false
+        val cell = DungeonGrid.physicalRoomPos(x, z)
         if (RunLog.enabled && member.cell != cell) {
             RunLog.event("move", "player" to RunLog.alias(member.name), "cell" to "${cell.x},${cell.z}")
         }
@@ -187,12 +263,10 @@ object PartyTracker {
     }
 
     /**
-     * Which marker belongs to each of the [hidden] teammates, in tab order - or null when the counts do
-     * not work out. Then nobody is placed: no position beats a wrong one.
-     *
-     * [seen] teammates each claim the marker nearest to them first.
+     * The markers of the teammates nobody can see, in tab order: what is left once the [seen] ones have each
+     * claimed the marker nearest to them.
      */
-    internal fun match(seen: List<Point>, hidden: Int, markers: List<Point>): List<Int>? {
+    internal fun free(seen: List<Point>, markers: List<Point>): List<Int> {
         val free = markers.indices.toMutableList()
         val waiting = seen.toMutableList()
         while (waiting.isNotEmpty() && free.isNotEmpty()) {
@@ -211,6 +285,17 @@ object PartyTracker {
             waiting.remove(player)
             free.remove(marker)
         }
-        return free.takeIf { waiting.isEmpty() && it.size == hidden }
+        return free
+    }
+
+    /** Pairs players with the markers that carry on from where they were [last], closest first. Null is unknown. */
+    internal fun nearest(last: List<Point?>, markers: List<Point>): Map<Int, Int> {
+        val out = HashMap<Int, Int>()
+        val pairs = last.indices.flatMap { i -> markers.indices.mapNotNull { m -> last[i]?.let { Triple(i, m, it.distanceSquared(markers[m])) } } }
+        for ((i, marker, distance) in pairs.sortedBy { it.third }) {
+            if (distance > MARKER_REACH * MARKER_REACH) break
+            if (i !in out && marker !in out.values) out[i] = marker
+        }
+        return out
     }
 }

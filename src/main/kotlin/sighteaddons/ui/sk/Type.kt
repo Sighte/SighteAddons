@@ -2,10 +2,11 @@ package sighteaddons.ui.sk
 
 import org.blackaddons.blackskija.api.SkijaFonts
 
-/** Inter, in the two weights the screen uses. */
+/** Barlow, drawn after road signs: two weights for text, the condensed cut for figures and room names. */
 internal object Type {
-    const val REGULAR = "sighteaddons-inter"
-    const val SEMIBOLD = "sighteaddons-inter-semibold"
+    const val REGULAR = "sighteaddons-barlow"
+    const val SEMIBOLD = "sighteaddons-barlow-semibold"
+    const val CONDENSED = "sighteaddons-barlow-condensed"
 
     private var registered = false
 
@@ -13,7 +14,8 @@ internal object Type {
     fun ensure() {
         if (registered) return
         registered = true
-        SkijaFonts.register(REGULAR, "/assets/sighteaddons/font/inter-regular.ttf")
-        SkijaFonts.register(SEMIBOLD, "/assets/sighteaddons/font/inter-semibold.ttf")
+        SkijaFonts.register(REGULAR, "/assets/sighteaddons/font/barlow-medium.ttf")
+        SkijaFonts.register(SEMIBOLD, "/assets/sighteaddons/font/barlow-semibold.ttf")
+        SkijaFonts.register(CONDENSED, "/assets/sighteaddons/font/barlow-condensed-semibold.ttf")
     }
 }
