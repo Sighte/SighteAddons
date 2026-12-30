@@ -113,7 +113,10 @@ class SighteAddons : ClientModInitializer {
             is ChatEvents.Event.Death -> PartyTracker.onDeath(name(event.player), DungeonSession.runTicks)
             is ChatEvents.Event.Revived -> PartyTracker.onRevive(name(event.player), DungeonSession.runTicks)
             is ChatEvents.Event.BloodOpen -> BloodCamp.open(ServerTicks.count, System.currentTimeMillis(), event.greeting)
-            ChatEvents.Event.BloodDone -> BloodCamp.done(ServerTicks.count, System.currentTimeMillis())
+            ChatEvents.Event.BloodDone -> {
+                BloodCamp.done(ServerTicks.count, System.currentTimeMillis())
+                RoomTracker.onBloodDone()
+            }
             is ChatEvents.Event.Solved -> if (!ended) RoomTracker.onSolved(event.puzzle, name(event.player), event.done)
             ChatEvents.Event.RunEnd -> if (!ended && DungeonSession.calibrated) {
                 ended = true

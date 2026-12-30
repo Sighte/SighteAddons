@@ -64,6 +64,9 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private var lastMs = 0.0
     private var scrubbing = false
 
+    /** Whether the list of replay speeds is open. */
+    private var choosingSpeed = false
+
     private val hits = ArrayList<Hit>()
     private val stamps = HashMap<RunRecord, RunStamp>()
     private val tweens = HashMap<String, Animatable>()
@@ -150,8 +153,12 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         for (fact in facts) at = Look.text(fact, at, y + 8f, 30f, 10.5f, Look.SOFT) + 10f
         stepper(x + MAP + GUTTER, y)
 
+        val bar = top + MAP + 8f
+        val menuX = x + MAP - SPEEDS_W
+        val menuY = bar - 5f - SPEEDS_H
+        if (choosingSpeed) speedHits(menuX, menuY)
         map.layout(x, top, MAP)
-        val pointed = if (scrubbing) null else map.roomAt(mouseX, mouseY)
+        val pointed = if (scrubbing || choosingSpeed && hovered(menuX, menuY, SPEEDS_W, SPEEDS_H)) null else map.roomAt(mouseX, mouseY)
         val focus = pointed ?: pinned
         val row = run.rows.firstOrNull { it.name == player }
         map.draw(moment, row, focus)
@@ -159,7 +166,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             pinned = map.roomAt(mouseX, mouseY).takeIf { it !== pinned }
             scroll = 0f
         }
-        timeline(map, x, top + MAP + 8f)
+        timeline(map, x, bar)
+        if (choosingSpeed) speeds(run, menuX, menuY)
 
         val right = x + MAP + GUTTER
         val w = PANEL_W - PAD * 2 - MAP - GUTTER
@@ -404,7 +412,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         hit(x, y, h, h) { play() }
 
         trackX = x + h + 10f
-        trackW = MAP - h - 10f - 34f
+        trackW = MAP - h - 10f - 34f - SPEED_W - 6f
         val middle = y + h / 2
         fun place(tick: Float) = trackX + (tick / run.clearTicks).coerceIn(0f, 1f) * trackW
         Sk.fill(trackX, middle - 1.5f, trackW, 3f, Look.LINE, 1.5f)
@@ -429,11 +437,45 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         }
         Sk.fill(now - 3f, middle - 7.5f, 6f, 15f, Look.WELL, 3f)
         Sk.fill(now - 1.5f, middle - 6f, 3f, 12f, Look.TEXT, 1.5f)
-        Look.textRight(RunSummary.time(moment.toInt()), x + MAP, y, h, 13f, family = Type.CONDENSED)
+        val chip = x + MAP - SPEED_W
+        Look.textRight(RunSummary.time(moment.toInt()), chip - 6f, y, h, 13f, family = Type.CONDENSED)
+        val lit = choosingSpeed || hovered(chip, y, SPEED_W, h)
+        Sk.fill(chip, y + 2f, SPEED_W, h - 4f, if (lit) Look.LINE else Look.RAISED, 5f)
+        Look.textCentre(times(Config.replaySpeed), chip + SPEED_W / 2, y, h, 12f, if (lit) Look.TEXT else Look.SOFT, Type.CONDENSED)
+        hit(chip, y, SPEED_W, h) { choosingSpeed = !choosingSpeed }
         hit(trackX - 5f, y, trackW + 10f, h) {
             scrubbing = true
             scrub()
         }
+    }
+
+    /** Taken before the map's, which lies under the list. A click next to the list only closes it. */
+    private fun speedHits(x: Float, y: Float) {
+        for ((i, each) in Config.REPLAY_SPEEDS.withIndex()) hit(x, y + SPEEDS_PAD + i * SPEED_H, SPEEDS_W, SPEED_H) { pace(each) }
+        hit(-FAR, -FAR, FAR * 2, FAR * 2) { choosingSpeed = false }
+    }
+
+    /** The replay speeds, each with how long this run takes at it. */
+    private fun speeds(run: RunRecord, x: Float, y: Float) {
+        Sk.shadow(x, y, SPEEDS_W, SPEEDS_H, 0x99000000.toInt(), 7f, blur = 14f, dy = 4f)
+        Sk.fill(x, y, SPEEDS_W, SPEEDS_H, Look.RAISED, 7f)
+        Sk.border(x, y, SPEEDS_W, SPEEDS_H, Look.LINE, 7f)
+        for ((i, each) in Config.REPLAY_SPEEDS.withIndex()) {
+            val at = y + SPEEDS_PAD + i * SPEED_H
+            if (hovered(x, at, SPEEDS_W, SPEED_H)) Sk.fill(x + 4f, at, SPEEDS_W - 8f, SPEED_H, Look.LINE, 4f)
+            val chosen = each == Config.replaySpeed
+            val end = Look.text(times(each), x + 11f, at, SPEED_H, 13f, if (chosen) Look.TORCH else Look.TEXT, Type.CONDENSED)
+            if (each == 1) Look.text("Original speed", end + 7f, at, SPEED_H, 10f, Look.SOFT)
+            Look.textRight(RunSummary.time(run.clearTicks / each), x + SPEEDS_W - 11f, at, SPEED_H, 12f, Look.SOFT, Type.CONDENSED)
+        }
+    }
+
+    /** Sets the replay speed, at once if one is running. Opening a run still draws its routes in quickly. */
+    private fun pace(times: Int) {
+        if (speed == Config.replaySpeed.toFloat()) speed = times.toFloat()
+        Config.replaySpeed = times
+        Config.save()
+        choosingSpeed = false
     }
 
     private fun scrub() {
@@ -449,11 +491,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             return
         }
         if (moment >= run.clearTicks) moment = 0f
-        speed = PLAY_SPEED
+        speed = Config.replaySpeed.toFloat()
     }
 
     private fun advance() {
-        val passed = (Clock.nowMs - lastMs).coerceIn(0.0, 100.0)
+        val passed = (Clock.nowMs - lastMs).coerceIn(0.0, 250.0)
         lastMs = Clock.nowMs
         if (scrubbing) scrub()
         if (speed <= 0f) return
@@ -607,6 +649,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun open(next: Tab) {
         if (tab == next) return
         tab = next
+        choosingSpeed = false
         scroll = 0f
     }
 
@@ -667,6 +710,10 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     override fun keyPressed(event: KeyEvent): Boolean {
         val key = event.input()
+        if (choosingSpeed && key == InputConstants.KEY_ESCAPE) {
+            choosingSpeed = false
+            return true
+        }
         if (key == InputConstants.KEY_TAB) {
             open(Tab.entries[(tab.ordinal + 1) % Tab.entries.size])
             return true
@@ -678,6 +725,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             InputConstants.KEY_UP -> step(-1)
             InputConstants.KEY_DOWN -> step(1)
             InputConstants.KEY_SPACE -> play()
+            in InputConstants.KEY_1..InputConstants.KEY_5 -> pace(Config.REPLAY_SPEEDS[key - InputConstants.KEY_1])
             else -> return super.keyPressed(event)
         }
         return true
@@ -724,13 +772,22 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
         const val NOTHING = "–"
 
-        /** Playback: a minute of the run in six seconds. */
-        const val PLAY_SPEED = 10f
+        /** The button for the replay speed, and the list it opens. */
+        const val SPEED_W = 28f
+        const val SPEED_H = 20f
+        const val SPEEDS_W = 146f
+        const val SPEEDS_PAD = 5f
+        val SPEEDS_H = Config.REPLAY_SPEEDS.size * SPEED_H + SPEEDS_PAD * 2
+
+        /** Beyond any window. */
+        const val FAR = 10_000f
 
         /** The routes draw in within a second and a bit, however long the run was. */
         const val REVEAL_TICKS = 24f
 
         val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault())
+
+        fun times(speed: Int) = "$speed×"
 
         fun points(value: Double) = "%.2f".format(Locale.ROOT, value)
     }

@@ -29,8 +29,14 @@ object Config {
     /** Write one log file per run, for sharing by hand. Never uploaded. */
     var debugFile = false
 
+    /** How many times faster than it happened a run is played again: one of [REPLAY_SPEEDS]. */
+    var replaySpeed = 10
+
     /** Drop movement from the settings screen. */
     var reduceMotion = false
+
+    /** From real time to a whole clear in about fifteen seconds. */
+    val REPLAY_SPEEDS = listOf(1, 2, 5, 10, 20)
 
     fun load() {
         if (!Files.exists(FILE)) return
@@ -42,6 +48,7 @@ object Config {
             chatStyle = ChatStyle.of(obj["chatStyle"]?.takeIf { it.isJsonPrimitive }?.asString)
             otherMods = bool("otherMods", otherMods)
             debugFile = bool("debugFile", debugFile)
+            replaySpeed = obj["replaySpeed"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt?.takeIf { it in REPLAY_SPEEDS } ?: replaySpeed
             reduceMotion = bool("reduceMotion", reduceMotion)
         } catch (e: Exception) {
             SighteAddons.LOGGER.error("Could not read {}, keeping the defaults", FILE, e)
@@ -54,6 +61,7 @@ object Config {
         obj.addProperty("chatStyle", chatStyle.name)
         obj.addProperty("otherMods", otherMods)
         obj.addProperty("debugFile", debugFile)
+        obj.addProperty("replaySpeed", replaySpeed)
         obj.addProperty("reduceMotion", reduceMotion)
         try {
             Files.createDirectories(DIR)

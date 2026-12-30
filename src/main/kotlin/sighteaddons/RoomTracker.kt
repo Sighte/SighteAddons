@@ -270,6 +270,11 @@ object RoomTracker {
         mark(room, green = false)
     }
 
+    /** The Watcher let everybody pass. The checkmark comes seconds later, or never if nobody is near by then. */
+    fun onBloodDone() {
+        list.firstOrNull { it.type == RoomType.BLOOD && !it.cleared }?.let { mark(it, green = false) }
+    }
+
     private val BLAZES = setOf("Higher Blaze", "Lower Blaze")
 
     /** Registers the room at [cell], with all of its segments. */

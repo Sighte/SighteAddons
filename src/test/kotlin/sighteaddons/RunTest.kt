@@ -59,6 +59,20 @@ class RunTest {
     }
 
     @Test
+    fun `the blood room is cleared when The Watcher says so`() {
+        val other = room("Mines", Pos(-40, -40))
+        val blood = TrackedRoom(RoomType.BLOOD, setOf(Pos(1, 1)), setOf(Pos(-8, -8))).also(RoomTracker::add)
+        blood.present("Mage", 100)
+        RoomTracker.onBloodDone()
+        blood.present("Mage", 40)
+        RoomTracker.onBloodDone()
+        assertTrue(blood.cleared)
+        assertFalse(other.cleared)
+        assertEquals(100, blood.before["Mage"])
+        assertEquals(40, blood.after["Mage"])
+    }
+
+    @Test
     fun `a room that gets its name after it was finished still knows its count`() {
         val room = TrackedRoom(RoomType.ROOM, setOf(Pos(1, 1)), setOf(Pos(-40, -40)))
         RoomTracker.mark(room, green = true)

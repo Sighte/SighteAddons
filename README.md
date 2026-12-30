@@ -41,7 +41,8 @@ class.
   at the green checkmark. With NoammAddons installed the mod also reads the counters off its map, which
   NoammAddons shares between its users in a party. `?/7` is a room nobody's counter was seen for.
 - Drag the timeline or press play to watch the run again. Red is the blood camp, crosses are deaths.
-- Arrow keys: up and down for the players, left and right for the runs. Space plays, Tab changes the page.
+- The button next to the time sets how fast: 1× is the original speed, up to 20×. It is remembered.
+- Arrow keys: up and down for the players, left and right for the runs. Space plays, 1 to 5 set its speed, Tab changes the page.
 
 The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are listed under History.
 
