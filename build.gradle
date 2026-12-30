@@ -43,7 +43,7 @@ processResources {
 }
 
 kotlin {
-	// Target 25 (what 26.1.2 requires) without pinning a toolchain, so any JDK >= 25 can build.
+	// Target 25 (what 26.3 requires) without pinning a toolchain, so any JDK >= 25 can build.
 	compilerOptions {
 		jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25
 	}

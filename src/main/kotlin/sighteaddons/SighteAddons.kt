@@ -133,7 +133,7 @@ class SighteAddons : ClientModInitializer {
     /** On the next tick: the chat screen closes after the command returns and would take ours with it. */
     private fun open(tab: SighteScreen.Tab?): Int {
         val client = Minecraft.getInstance()
-        client.schedule { client.setScreen(SighteScreen(tab ?: SighteScreen.Tab.RUN)) }
+        client.schedule { client.gui.setScreen(SighteScreen(tab ?: SighteScreen.Tab.RUN)) }
         return 1
     }
 

@@ -184,7 +184,7 @@ object RunSummary {
     private fun plain(text: String, rgb: Int) = text(text, rgb).withStyle { it.withBold(false) }
 
     fun say(lines: List<Component>) {
-        val chat = Minecraft.getInstance().gui.chat
+        val chat = Minecraft.getInstance().gui.hud.chat
         lines.forEach(chat::addClientSystemMessage)
     }
 

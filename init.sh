@@ -28,7 +28,7 @@ if ! command -v java >/dev/null 2>&1; then
 	echo "    ERROR: java not found on PATH."
 	exit 1
 fi
-# Minecraft 26.1.2 needs bytecode 25, and build.gradle sets that with --release rather than a pinned
+# Minecraft 26.3 needs bytecode 25, and build.gradle sets that with --release rather than a pinned
 # toolchain, so any JDK from 25 up builds. Gradle prefers JAVA_HOME over PATH, so a warning here can
 # be about a different JDK than the one that will run the build.
 JAVA_LINE="$(java -version 2>&1 | head -1)"

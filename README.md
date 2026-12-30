@@ -3,11 +3,11 @@
 A client-side Fabric mod for Hypixel SkyBlock Catacombs that gives **every player in the run one
 number: their Clear Score.** No HUD, nothing to place, nothing drawn while you play.
 
-Minecraft **26.1.2** · Fabric · client only
+Minecraft **26.3** · Fabric · client only
 
 ## Install
 
-Fabric Loader `>=0.19.3`, Fabric API, fabric-language-kotlin `>=1.13.13`, Java 25 or newer. Drop the
+Fabric Loader `>=0.20.1`, Fabric API, fabric-language-kotlin `>=1.14.2`, Java 25 or newer. Drop the
 jar into `mods/`.
 
 ## What you see

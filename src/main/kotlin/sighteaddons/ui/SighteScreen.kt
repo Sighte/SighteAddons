@@ -1,10 +1,10 @@
 package sighteaddons.ui
 
+import com.mojang.blaze3d.Blaze3D
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
-import net.minecraft.util.Util
-import org.lwjgl.glfw.GLFW
 import sighteaddons.BloodCamp
 import sighteaddons.ClearScore
 import sighteaddons.Config
@@ -277,7 +277,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun openFolder() {
         try {
             Files.createDirectories(RunLog.DIR)
-            Util.getPlatform().openPath(RunLog.DIR)
+            Blaze3D.openPath(RunLog.DIR)
         } catch (e: Exception) {
             SighteAddons.LOGGER.warn("Could not open {}", RunLog.DIR, e)
         }
@@ -311,7 +311,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             val x = event.x().toFloat() / zoom
             val y = event.y().toFloat() / zoom
             hits.firstOrNull { it.contains(x, y) }?.let {
@@ -328,10 +328,10 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     }
 
     override fun keyPressed(event: KeyEvent): Boolean {
-        when (event.key()) {
-            GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT -> show(Tab.entries[1 - tab.ordinal])
-            GLFW.GLFW_KEY_UP -> if (tab == Tab.RUN) select((selected - 1).coerceAtLeast(0))
-            GLFW.GLFW_KEY_DOWN -> if (tab == Tab.RUN) select(selected + 1)
+        when (event.input()) {
+            InputConstants.KEY_TAB, InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> show(Tab.entries[1 - tab.ordinal])
+            InputConstants.KEY_UP -> if (tab == Tab.RUN) select((selected - 1).coerceAtLeast(0))
+            InputConstants.KEY_DOWN -> if (tab == Tab.RUN) select(selected + 1)
             else -> return super.keyPressed(event)
         }
         return true
