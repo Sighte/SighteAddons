@@ -26,7 +26,7 @@ picks it:
 - **Best first**: the best clearer up front, everybody else below.
 - **Text**: plain text. A chat too narrow for one of the others gets this too.
 
-The headline also says how hard the map was, like `Map: Hard 17.7` (see [below](#the-map-score)). A chat too
+The headline also says how hard the map was, like `Map: Super Hard 17.7` (see [below](#the-map-score)). A chat too
 narrow for it leaves it out.
 
 `Show the last run in chat` in the settings prints the last run again in the design you picked.
@@ -120,9 +120,19 @@ six or more for that player: what is missing is most likely the other's.
 
 ## The map score
 
-`Map: Hard 17.7` is what all rooms of the map are worth together, cleared or not. More points are more to
-clear. Whether that is Easy, Normal or Hard depends on the size of the map: a usual one with 36 cells comes to
-about 16, one with 30 to about 14. Five percent less is Easy, five percent more is Hard.
+`Map: Super Hard 17.7` is what all rooms of the map are worth together, cleared or not. More points are more to
+clear. Whether that is easy or hard depends on the size of the map: a usual one with 36 cells comes to
+about 16, one with 30 to about 14.
+
+| Next to a usual map | |
+|---|---|
+| 87 % or less | Super Easy |
+| up to 95 % | Easy |
+| up to 105 % | Normal |
+| up to 109 % | Hard |
+| more | Super Hard |
+
+The two at the ends are rare, about one map in ten together.
 
 - In 15 full M7 runs the map score went along with how long the clear took, but loosely: the party matters as much.
 - Secrets are not in it. Every map had 50 to 62, and more of them did not make a clear longer.

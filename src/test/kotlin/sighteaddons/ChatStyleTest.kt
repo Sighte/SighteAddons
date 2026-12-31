@@ -95,8 +95,8 @@ class ChatStyleTest {
     }
 
     @Test
-    fun `the map's score is in every design at the default width`() = ChatStyle.entries.forEach { style ->
-        assertTrue(lines(style, run()).any { "Map: Hard" in it.string }, "$style")
+    fun `the map's score is in every design at the default width, the longest too`() = ChatStyle.entries.forEach { style ->
+        assertTrue(lines(style, run()).any { "Super Hard" in it.string }, "$style")
     }
 
     @Test

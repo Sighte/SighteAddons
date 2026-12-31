@@ -10,15 +10,20 @@ import java.util.Locale
  * the runs [RoomWeights] has its times from: 28 cells came to 13.5, and 38 to 16.7.
  */
 class MapScore(val points: Double, val grade: Grade) {
-    enum class Grade(val label: String, val colour: Int) { EASY("Easy", 0x5BD08A), NORMAL("Normal", 0xF2C14E), HARD("Hard", 0xF08A4B) }
+    /** [upTo] is the most a map may have for it, next to a usual one. About one map in ten is one of the two at the ends. */
+    enum class Grade(val label: String, val colour: Int, val upTo: Double) {
+        SUPER_EASY("Super Easy", 0x8DF5BE, 0.87),
+        EASY("Easy", 0x5BD08A, 0.95),
+        NORMAL("Normal", 0xF2C14E, 1.05),
+        HARD("Hard", 0xF08A4B, 1.09),
+        SUPER_HARD("Super Hard", RunSummary.RED, Double.MAX_VALUE),
+    }
 
     val figures get() = "%.1f".format(Locale.ROOT, points)
 
     companion object {
         private const val BASE = 4.3
         private const val PER_CELL = 0.327
-        private const val EASY = 0.95
-        private const val HARD = 1.05
 
         /** Null for a run that was left early: nobody knows the rest of its map. */
         fun of(run: RunRecord): MapScore? {
@@ -28,7 +33,7 @@ class MapScore(val points: Double, val grade: Grade) {
             // What is behind a door that nobody opened is taken as usual.
             val points = rooms + run.unopened.size * PER_CELL
             val usual = BASE + PER_CELL * (run.rooms.sumOf { it.cells.size } + run.unopened.size)
-            return MapScore(points, if (points < usual * EASY) Grade.EASY else if (points > usual * HARD) Grade.HARD else Grade.NORMAL)
+            return MapScore(points, Grade.entries.first { points <= usual * it.upTo })
         }
     }
 }

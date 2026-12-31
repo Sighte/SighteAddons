@@ -33,13 +33,15 @@ internal class ChatCard(val run: RunRecord, val width: Int, private val measure:
     fun ChatLine.floorAndTime(end: Int) {
         text(run.floor, WHITE, bold = true).gap(5).text(RunSummary.time(run.ticks), SOFT)
         if (run.late) gap(6).text("joined late", DIM)
-        val map: ChatLine.() -> Unit = { mapScore() }
-        if (run.mapScore != null && x + 9 + width(map) <= end) gap(9).map()
+        mapScore((end - x - 9).toInt())?.let { gap(9).it() }
     }
 
-    fun ChatLine.mapScore(font: FontDescription? = null) {
-        val map = run.mapScore ?: return
-        text("Map: ", DIM, font).text(map.grade.label, map.grade.colour, font).text(" ${map.figures}", WHITE, font)
+    /** `Map: Hard 17.0`, without the `Map:` where that is too wide for [room]. Null if even that is, or there is none. */
+    fun ChatLine.mapScore(room: Int, font: FontDescription? = null): (ChatLine.() -> Unit)? {
+        val map = run.mapScore ?: return null
+        val short: ChatLine.() -> Unit = { text(map.grade.label, map.grade.colour, font).text(" ${map.figures}", WHITE, font) }
+        val long: ChatLine.() -> Unit = { text("Map: ", DIM, font).short() }
+        return listOf(long, short).firstOrNull { width(it) <= room }
     }
 
     private val totals: ChatLine.() -> Unit = {

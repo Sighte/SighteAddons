@@ -23,7 +23,9 @@ class MapScoreTest {
 
     @Test
     fun `the grade compares it with a usual map of 36 cells, about 16`() {
-        assertEquals(listOf(MapScore.Grade.EASY, MapScore.Grade.NORMAL, MapScore.Grade.NORMAL, MapScore.Grade.HARD), listOf(15.2, 15.4, 16.8, 17.0).map(::grade))
+        val worths = listOf(13.9, 14.1, 15.2, 15.4, 16.8, 17.0, 17.4, 17.6)
+        val grades = with(MapScore.Grade.entries) { listOf(this[0], this[1], this[1], this[2], this[2], this[3], this[3], this[4]) }
+        assertEquals(grades, worths.map(::grade))
     }
 
     @Test

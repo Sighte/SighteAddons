@@ -226,12 +226,12 @@ internal object ChatDesigns {
                         if (run.late) text("joined late", DIM, ChatLine.TEXT).gap(5)
                         text(run.floor, WHITE, ChatLine.STRONG).gap(4).text(RunSummary.time(run.ticks), SOFT, ChatLine.TEXT)
                     }
-                    val both: ChatLine.() -> Unit = {
-                        mapScore(ChatLine.TEXT)
-                        gap(9).floor()
-                    }
                     // The best clearer's name reaches up into this line.
-                    right(end - 6, if (run.mapScore != null && width(both) <= end - 6 - names - name) both else floor)
+                    val map = mapScore((end - 6 - names - name - 9 - width(floor)).toInt(), ChatLine.TEXT)
+                    right(end - 6) {
+                        map?.let { it().also { gap(9) } }
+                        floor()
+                    }
                 }
             }
         }

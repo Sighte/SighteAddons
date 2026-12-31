@@ -247,7 +247,7 @@ class RunTest {
     fun `the Mage has a line of their own`() {
         val text = lines(50.0)
         assertEquals("Clear Score  M7  6:04 · 2 rooms", text[0])
-        assertEquals(" Map: Hard 5.0", text[1])
+        assertEquals(" Map: Super Hard 5.0", text[1])
         assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ? secrets", text[2])
         assertEquals(" Blood camp Mag 50.0s  B  7.5 points ☠1", text[3])
         assertEquals(" Blood camp Mag not finished ☠1", lines(null)[3])
