@@ -5,6 +5,7 @@
 	"client": [
 		"ChatComponentMixin",
 		"ConnectionMixin",
+		"HudMixin",
 		"LocalPlayerMixin",
 		"PlayerTabOverlayAccessor"
 	],

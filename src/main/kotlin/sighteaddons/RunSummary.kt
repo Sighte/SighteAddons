@@ -48,7 +48,7 @@ object RunSummary {
         if (printed != null) late()
         if (waited < 0) return
         waited++
-        val owed = Config.otherMods && OtherMods.waiting()
+        val owed = Config.otherMods && PartyTracker.members().size > 1 && OtherMods.waiting()
         if (waited < WAIT_TICKS || (owed && waited < WAIT_MAX_TICKS)) return
         finish()
     }
@@ -118,15 +118,37 @@ object RunSummary {
         since = 0
         corrected = false
         log(result)
-        RunStore.add(result)
-        if (Config.summary) print(result)
+        keep(result)
     }
 
     /** A run left before its end is kept for the map as well, once there is something to see. */
     fun abandon() {
         val result = score(finished = false)
         log(result)
-        if (result.rows.isNotEmpty() && result.roomsCleared >= WORTH_KEEPING) RunStore.add(result)
+        if (result.rows.isEmpty() || result.roomsCleared < WORTH_KEEPING) return
+        // Alone, many leave as soon as they have the score. The clear is done all the same.
+        if (result.solo) keep(result) else RunStore.add(result)
+    }
+
+    private fun keep(result: RunRecord) {
+        val before = if (result.solo) RunStore.best(result.floor) else null
+        RunStore.add(result)
+        if (!Config.summary) return
+        print(result)
+        if (result.solo) say(solo(result, before))
+    }
+
+    /** What a solo clear is said to be, next to the fastest one [before] it. */
+    internal fun solo(run: RunRecord, before: RunRecord?): String {
+        val time = run.clearTime!!
+        val best = before?.clearTime
+        val rank = when {
+            best == null -> "your first on this floor"
+            time / 20 < best / 20 -> "new best, ${time(best / 20 * 20 - time / 20 * 20)} faster"
+            time / 20 == best / 20 -> "as fast as your best"
+            else -> "your best is ${time(best)}"
+        }
+        return "Solo clear ${run.floor} in ${time(time)}, $rank"
     }
 
     /** The run as it stands. */
@@ -160,6 +182,7 @@ object RunSummary {
             deaths = deaths,
             seenDoors = if (entrance == null || physical == null) null else DoorTracker.doors(entrance, size, physical, bloodAt),
             unopened = if (entrance == null || physical == null) emptyList() else DoorTracker.unopened(entrance, size, physical),
+            reached = ScoreTime.reached,
         )
         if (!counted) return run
         val counts = OtherMods.counts()
@@ -169,7 +192,7 @@ object RunSummary {
     private fun log(result: RunRecord) {
         if (!RunLog.enabled) return
         PartyTracker.logSources()
-        RunLog.event("totals", "secrets" to result.floorSecrets, "crypts" to PartyTracker.crypts, "finished" to result.finished)
+        RunLog.event("totals", "secrets" to result.floorSecrets, "crypts" to PartyTracker.crypts, "clear" to result.clearTime, "solo" to result.solo, "finished" to result.finished)
         for (room in RoomTracker.rooms()) {
             val scored = room.toScore()
             RunLog.event(
@@ -191,6 +214,12 @@ object RunSummary {
     // --- the text --------------------------------------------------------------------------------
 
     fun time(ticks: Int): String = "%d:%02d".format(Locale.ROOT, ticks / 1200, ticks / 20 % 60)
+
+    /** `clear 3:12` up to 300 score. Without that, the time of the whole run and no word for it. */
+    fun time(run: RunRecord): String = run.clearTime?.let { "clear ${time(it)}" } ?: time(run.ticks)
+
+    /** Both times, for whoever points at the headline. */
+    fun times(run: RunRecord): String = run.clearTime?.let { "300 score after ${time(it)}" + if (run.finished) ", whole run ${time(run.ticks)}\n" else "\n" }.orEmpty()
 
     fun score(value: Double?): String = value?.let { "%.1f".format(Locale.ROOT, it) } ?: "–"
 
@@ -239,10 +268,10 @@ object RunSummary {
             Component.empty()
                 .append(text("Clear Score", 0xFFFFFF).withStyle(ChatFormatting.BOLD))
                 .append(text("  ${result.floor}", 0x7FB2FF).withStyle(ChatFormatting.BOLD))
-                .append(text("  ${time(result.ticks)} · ${result.roomsCleared} rooms" + (result.floorSecrets?.let { " · $it secrets" } ?: "") + if (result.late) " · joined late" else "", GREY))
+                .append(text("  ${time(result)} · ${result.roomsCleared} rooms" + (result.floorSecrets?.let { " · $it secrets" } ?: "") + if (result.late) " · joined late" else "", GREY))
                 .withStyle {
                     it.withClickEvent(ClickEvent.RunCommand("/sa"))
-                        .withHoverEvent(HoverEvent.ShowText(text("Click for the map", GREY)))
+                        .withHoverEvent(HoverEvent.ShowText(text(times(result) + "Click for the map", GREY)))
                 },
         )
         // On a line of its own: the one above is nearly as wide as the chat.

@@ -17,7 +17,7 @@ class ChatStyleTest {
     private val long = listOf("MasterOfDungeons", "WWilliamHawkMWMW", "xX_Healbot_99_Xx", "ArcherQueen_2016", "Bloodcamper_Mage")
     private val classes = listOf("Berserk", "Healer", "Archer", "Tank", "Mage")
 
-    private fun run(blood: Double? = 47.5, players: Int = 5, mage: Boolean = true, self: String? = null, score: Boolean = true, late: Boolean = false): RunRecord {
+    private fun run(blood: Double? = 47.5, players: Int = 5, mage: Boolean = true, self: String? = null, score: Boolean = true, late: Boolean = false, clear: Int? = null): RunRecord {
         val names = long.take(players - 1) + long.last()
         val party = names.mapIndexed { i, name -> ClearScore.Player(name, if (i == names.lastIndex) (if (mage) "Mage" else "Tank") else classes[i], 2) }
         val rooms = (0 until 6).flatMap { z -> (0 until 6).map { x -> Pos(-200 + x * 32, -200 + z * 32) } }.mapIndexed { i, cell ->
@@ -28,7 +28,7 @@ class ChatStyleTest {
                 ClearScore.Room(if (last) "Blood" else "Room $i", if (last) 0.0 else 0.75, score, mapOf((if (last) long.last() else who) to 900), secrets = 1, maxSecrets = 3, blood = last),
             )
         }
-        return RunRecord(0, "M7", true, late, 5000, self, party, rooms, blood, 10, 1000, 60, emptyMap(), emptyMap(), emptyList(), doors, listOf(Pos(-8, -200)))
+        return RunRecord(0, "M7", true, late, 5000, self, party, rooms, blood, 10, 1000, 60, emptyMap(), emptyMap(), emptyList(), doors, listOf(Pos(-8, -200)), clear?.let { ScoreTime.Reached(it * 20, it) })
     }
 
     /** One in every wall, the outer ones too. */
@@ -81,7 +81,7 @@ class ChatStyleTest {
 
     @Test
     fun `no line is wider than the chat, which would tear the picture apart`() = (ChatStyle.entries - ChatStyle.TEXT).forEach { style ->
-        for (width in 230..330) for (run in listOf(run(), run(61.0), run(null), run(mage = false), run(players = 2), run(late = true), run(score = false))) {
+        for (width in 230..330) for (run in listOf(run(), run(61.0), run(null), run(mage = false), run(players = 2), run(late = true), run(score = false), run(clear = 754), run(late = true, clear = 754), run(players = 1, clear = 754), run(players = 1, mage = false, clear = 754))) {
             val lines = lines(style, run, width)
             if (lines.map { it.string } == RunSummary.lines(run).map { it.string }) continue
             assertTrue(lines.size <= 10, "$style has ${lines.size} lines")
@@ -97,6 +97,9 @@ class ChatStyleTest {
     @Test
     fun `the map's score is in every design at the default width, the longest too`() = ChatStyle.entries.forEach { style ->
         assertTrue(lines(style, run()).any { "Super Hard" in it.string }, "$style")
+        val cleared = lines(style, run(clear = 194))
+        assertTrue(cleared.any { "Super Hard" in it.string }, "$style")
+        assertTrue(cleared.any { "3:14" in it.string }, "$style")
     }
 
     @Test

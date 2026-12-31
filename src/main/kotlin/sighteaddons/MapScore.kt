@@ -25,9 +25,9 @@ class MapScore(val points: Double, val grade: Grade) {
         private const val BASE = 4.3
         private const val PER_CELL = 0.327
 
-        /** Null for a run that was left early: nobody knows the rest of its map. */
+        /** Null for a run that was left before its clear was done: nobody knows the rest of its map. */
         fun of(run: RunRecord): MapScore? {
-            if (!run.finished) return null
+            if (!run.finished && run.reached == null) return null
             val rooms = run.rooms.sumOf { it.score.worth }
             if (rooms <= 0.0) return null
             // What is behind a door that nobody opened is taken as usual.

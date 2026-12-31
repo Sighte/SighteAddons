@@ -27,13 +27,26 @@ internal class ChatCard(val run: RunRecord, val width: Int, private val measure:
     fun seconds(value: Double) = "%.1fs".format(Locale.ROOT, value)
 
     /** The headline of every design. It opens the map. */
-    fun ChatLine.headline(content: ChatLine.() -> Unit) = part(RunSummary.plain("Click for the map", SOFT), OPEN_MAP, content)
+    fun ChatLine.headline(content: ChatLine.() -> Unit) = part(RunSummary.plain(RunSummary.times(run) + "Click for the map", SOFT), OPEN_MAP, content)
 
     /** [end] is where the next thing in the line starts. The map's score gives way to it. */
     fun ChatLine.floorAndTime(end: Int) {
-        text(run.floor, WHITE, bold = true).gap(5).text(RunSummary.time(run.ticks), SOFT)
+        text(run.floor, WHITE, bold = true).gap(5)
+        clock((end - x).toInt())()
         if (run.late) gap(6).text("joined late", DIM)
         mapScore((end - x - 9).toInt())?.let { gap(9).it() }
+    }
+
+    /**
+     * How long the clear took, or the whole run where that is unknown. The word `clear` is left out if the
+     * map's score would not fit into [room] behind it: the colour says the same.
+     */
+    fun ChatLine.clock(room: Int, font: FontDescription? = null): ChatLine.() -> Unit {
+        val time = run.clearTime ?: return { text(RunSummary.time(run.ticks), SOFT, font) }
+        val short: ChatLine.() -> Unit = { text(RunSummary.time(time), GOLD, font) }
+        val long: ChatLine.() -> Unit = { text("clear ", SOFT, font).short() }
+        fun fits(clock: ChatLine.() -> Unit) = mapScore((room - width(clock) - 9).toInt(), font) != null
+        return if (fits(long) || !fits(short)) long else short
     }
 
     /** `Map: Hard 17.0`, without the `Map:` where that is too wide for [room]. Null if even that is, or there is none. */

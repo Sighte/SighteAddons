@@ -222,12 +222,14 @@ internal object ChatDesigns {
             headline {
                 over(end, plate, Shape.TALL) {
                     fill(2, colour(first), Shape.TALL)
+                    val room = end - 6 - names - name - 9
+                    val clock = clock((room - width { text(run.floor, WHITE, ChatLine.STRONG) } - 4).toInt(), ChatLine.TEXT)
                     val floor: ChatLine.() -> Unit = {
                         if (run.late) text("joined late", DIM, ChatLine.TEXT).gap(5)
-                        text(run.floor, WHITE, ChatLine.STRONG).gap(4).text(RunSummary.time(run.ticks), SOFT, ChatLine.TEXT)
+                        text(run.floor, WHITE, ChatLine.STRONG).gap(4).clock()
                     }
                     // The best clearer's name reaches up into this line.
-                    val map = mapScore((end - 6 - names - name - 9 - width(floor)).toInt(), ChatLine.TEXT)
+                    val map = mapScore((room - width(floor)).toInt(), ChatLine.TEXT)
                     right(end - 6) {
                         map?.let { it().also { gap(9) } }
                         floor()

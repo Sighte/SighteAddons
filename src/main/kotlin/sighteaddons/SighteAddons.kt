@@ -106,6 +106,7 @@ class SighteAddons : ClientModInitializer {
     private fun onChat(text: String) {
         RunSummary.onOtherMod(text)
         if (DungeonSession.floor == null) return
+        hear(text, ScoreTime.Source.PARTY)
         fun name(player: String) = if (player == ChatEvents.SELF) PartyTracker.self.orEmpty() else player
         if (ChatEvents.isWatcher(text)) BloodCamp.said(text.trim(), ServerTicks.count)
         when (val event = ChatEvents.parse(text)) {
@@ -120,6 +121,7 @@ class SighteAddons : ClientModInitializer {
             is ChatEvents.Event.Solved -> if (!ended) RoomTracker.onSolved(event.puzzle, name(event.player), event.done)
             ChatEvents.Event.RunEnd -> if (!ended && DungeonSession.calibrated) {
                 ended = true
+                ScoreTime.close()
                 RunSummary.begin()
             }
         }
@@ -136,6 +138,7 @@ class SighteAddons : ClientModInitializer {
         PartyTracker.reset()
         RoomTracker.reset()
         BloodCamp.reset()
+        ScoreTime.reset()
         RunSummary.left()
     }
 
@@ -143,7 +146,7 @@ class SighteAddons : ClientModInitializer {
     private fun scoreNow(): Int {
         when {
             DungeonSession.calibrated && !ended -> RunSummary.print(RunSummary.score())
-            else -> RunStore.runs.firstOrNull()?.let { RunSummary.print(it) } ?: RunSummary.say("no run to score yet")
+            else -> RunStore.latest?.let { RunSummary.print(it) } ?: RunSummary.say("no run to score yet")
         }
         return 1
     }
@@ -174,6 +177,17 @@ class SighteAddons : ClientModInitializer {
 
         /** Chat that never came from the server, from `ChatComponentMixin`. */
         @JvmStatic
-        fun onLocalChat(text: String) = RunSummary.onOtherMod(text, local = true)
+        fun onLocalChat(text: String) {
+            RunSummary.onOtherMod(text, local = true)
+            hear(text, ScoreTime.Source.CHAT)
+        }
+
+        /** Any title, from `HudMixin`. */
+        @JvmStatic
+        fun onTitle(text: String) = hear(text, ScoreTime.Source.TITLE)
+
+        private fun hear(text: String, from: ScoreTime.Source) {
+            if (DungeonSession.calibrated) ScoreTime.hear(text, from, DungeonSession.runTicks)
+        }
     }
 }

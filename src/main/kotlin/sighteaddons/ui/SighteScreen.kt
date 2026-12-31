@@ -29,9 +29,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** `/sa`: the map of a run with everybody's route and points, the runs before it, and the settings. */
+/** `/sa`: the map of a run with everybody's route and points, the solo clears, the runs before it, and the settings. */
 internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component.literal("Sighte Addons")) {
-    enum class Tab(val label: String) { RUN("Run"), HISTORY("History"), SETTINGS("Settings") }
+    enum class Tab(val label: String) { RUN("Run"), SOLO("Solo"), HISTORY("History"), SETTINGS("Settings") }
 
     /** Something to click, collected while drawing so the two can never disagree about where it is. */
     private class Hit(val x: Float, val y: Float, val w: Float, val h: Float, val action: () -> Unit) {
@@ -50,8 +50,15 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         Setting("Debug file", "Write each run to a file without names, for you to share by hand", { Config.debugFile }, { Config.debugFile = it }),
     )
 
-    private val runs = RunStore.runs
+    private val kept = RunStore.runs
+    private val solos = RunStore.solos
+
+    /** What the open run can be stepped through: the solo clears or all others, whichever it is from. */
+    private var runs = if (RunStore.latest?.solo == true) solos else kept
     private var index = 0
+
+    /** The floor whose solo clears are listed. */
+    private var floor = solos.firstOrNull()?.floor
     private var map: RunMap? = null
 
     /** The player singled out, by name, and the room pinned with a click. */
@@ -118,7 +125,12 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val h = PANEL_H - HEADER - PAD
         when (tab) {
             Tab.RUN -> map?.let { run(it, x + PAD, y, top, h) } ?: empty(x, top, h)
-            Tab.HISTORY -> if (runs.isEmpty()) empty(x, top, h) else history(x + PAD, y, top, h)
+            Tab.SOLO -> if (solos.isEmpty()) {
+                empty(x, top, h, "No solo clear yet", "Reach 300 score alone in a dungeon, with a mod that announces it, like Odin or NoammAddons.")
+            } else {
+                solo(x + PAD, y, top, h)
+            }
+            Tab.HISTORY -> if (kept.isEmpty()) empty(x, top, h) else history(x + PAD, y, top, h)
             Tab.SETTINGS -> settings(x + PAD, y, top, h)
         }
         Sk.pop()
@@ -136,9 +148,9 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         }
     }
 
-    private fun empty(x: Float, top: Float, h: Float) {
-        Look.textCentre("No run yet", x + PANEL_W / 2, top + h / 2 - 24f, 20f, 18f, family = Type.SEMIBOLD)
-        Look.textCentre("Play a Catacombs run and its map shows up here.", x + PANEL_W / 2, top + h / 2, 16f, 11f, Look.SOFT)
+    private fun empty(x: Float, top: Float, h: Float, title: String = "No run yet", hint: String = "Play a Catacombs run and its map shows up here.") {
+        Look.textCentre(title, x + PANEL_W / 2, top + h / 2 - 24f, 20f, 18f, family = Type.SEMIBOLD)
+        Look.textCentre(hint, x + PANEL_W / 2, top + h / 2, 16f, 11f, Look.SOFT)
     }
 
     // --- the run ---------------------------------------------------------------------------------
@@ -146,9 +158,10 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun run(map: RunMap, x: Float, y: Float, top: Float, h: Float) {
         val run = map.run
         var at = Look.text(run.floor, x, y + 7f, 30f, 26f, family = Type.CONDENSED) + 9f
-        at = Look.text(RunSummary.time(run.ticks), at, y + 7f, 30f, 26f, Look.FAINT, Type.CONDENSED) + 12f
+        at = Look.text(RunSummary.time(run.clearTime ?: run.ticks), at, y + 7f, 30f, 26f, if (run.clearTime != null) Look.TORCH else Look.FAINT, Type.CONDENSED) + 12f
         val facts = listOfNotNull(
-            "${run.roomsCleared} rooms", run.floorSecrets?.let { "$it secrets" }, if (run.late) "joined late" else null, if (run.finished) null else "left early",
+            if (run.solo) "solo clear" else if (run.clearTime != null) "clear" else null,
+            "${run.roomsCleared} rooms", run.floorSecrets?.let { "$it secrets" }, if (run.late) "joined late" else null, if (run.finished || run.solo) null else "left early",
         )
         for (fact in facts) at = Look.text(fact, at, y + 8f, 30f, 10.5f, Look.SOFT) + 10f
         run.mapScore?.let { score ->
@@ -440,6 +453,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             Skija.line(at - 2f, middle + 4f, at + 2f, middle + 8f, 1.2f, colour)
             Skija.line(at + 2f, middle + 4f, at - 2f, middle + 8f, 1.2f, colour)
         }
+        run.reached?.let {
+            val at = place(it.at.toFloat())
+            Sk.fill(at - 0.75f, middle - 8f, 1.5f, 16f, Look.TORCH, 0.7f)
+            Look.textCentre("300", at, middle + 8f, 10f, 8.5f, Look.TORCH, Type.SEMIBOLD)
+        }
         Sk.fill(now - 3f, middle - 7.5f, 6f, 15f, Look.WELL, 3f)
         Sk.fill(now - 1.5f, middle - 6f, 3f, 12f, Look.TEXT, 1.5f)
         val chip = x + MAP - SPEED_W
@@ -509,6 +527,72 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         if (moment >= end) speed = 0f
     }
 
+    // --- solo ------------------------------------------------------------------------------------
+
+    /** The fastest clear of each floor on the left, and all of the chosen one's on the right, fastest first. */
+    private fun solo(x: Float, y: Float, top: Float, h: Float) {
+        Look.text("Solo clears", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
+        val floors = solos.groupBy { it.floor }.toSortedMap(compareByDescending<String> { it.firstOrNull() == 'M' }.thenByDescending { it })
+        Look.textRight("Best", x + FLOORS, top, 16f, 9.5f, Look.FAINT)
+        Sk.fill(x, top + 18f, FLOORS + 8f, 1f, Look.LINE)
+        // Fourteen floors at most, and they always fit.
+        val tileH = minOf(44f, (h - 22f) / floors.size)
+        floors.entries.forEachIndexed { i, (name, clears) ->
+            val at = top + 22f + i * tileH
+            val on = tween("floor.$name", if (name == floor) 1f else if (hovered(x, at, FLOORS + 8f, tileH)) 0.5f else 0f, Motion.FAST)
+            if (on > 0f) Sk.fill(x, at, FLOORS + 8f, tileH - 2f, Look.alpha(Look.LINE, on * 0.75f), 5f)
+            val end = Look.text(name, x + 8f, at, tileH - 2f, 20f, family = Type.CONDENSED)
+            Look.text(if (clears.size == 1) "1 clear" else "${clears.size} clears", end + 8f, at + 1f, tileH - 2f, 9.5f, Look.SOFT)
+            Look.textRight(RunSummary.time(clears.minOf { it.clearTime!! }), x + FLOORS, at, tileH - 2f, 20f, Look.TORCH, Type.CONDENSED)
+            hit(x, at, FLOORS + 8f, tileH) {
+                floor = name
+                scroll = 0f
+            }
+        }
+
+        val clears = floors[floor].orEmpty().sortedBy { it.clearTime }
+        val left = x + FLOORS + 8f + GUTTER
+        val right = x + PANEL_W - PAD * 2
+        val w = right - left
+        val columns = floatArrayOf(left + 96f, right - 154f, right - 102f, right - 56f, right - 8f)
+        val mapAt = left + 214f
+        listOf("Clear", "Score", "Rooms", "Secrets", "Deaths").forEachIndexed { i, head -> Look.textRight(head, columns[i], top, 16f, 9.5f, Look.FAINT) }
+        Look.text("Map", mapAt, top, 16f, 9.5f, Look.FAINT)
+        Sk.fill(left, top + 18f, w, 1f, Look.LINE)
+        val from = top + 20f
+        val view = h - 20f
+        val rowH = 38f
+        scrollable(clears.size * rowH, view)
+        Sk.clip(left, from, w, view)
+        clears.forEachIndexed { i, run ->
+            val at = from + i * rowH - scroll
+            if (at + rowH < from || at > from + view) return@forEachIndexed
+            if (hovered(left, at, w, rowH) && mouseY in from..from + view) Sk.fill(left, at, w, rowH, Look.RAISED, 4f)
+            stamps.getOrPut(run) { RunStamp(run) }.draw(left + 24f, at + 4f, rowH - 8f)
+            Look.textRight("${i + 1}", left + 17f, at, rowH, 14f, if (i == 0) Look.TORCH else Look.FAINT, Type.CONDENSED)
+            Look.textRight(RunSummary.time(run.clearTime!!), columns[0], at, rowH, 20f, if (i == 0) Look.TORCH else Look.TEXT, Type.CONDENSED)
+            val behind = run.clearTime / 20 - clears.first().clearTime!! / 20
+            if (i == 0) {
+                Look.crown(columns[0] + 9f, at + 5f)
+            } else {
+                Look.text("+" + RunSummary.time(behind * 20), columns[0] + 9f, at + 4f, 15f, 12f, Look.SOFT, Type.CONDENSED)
+            }
+            Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), columns[0] + 9f, at + 19f, 13f, 9.5f, Look.FAINT)
+            run.mapScore?.let { score ->
+                Look.text(score.grade.label, mapAt, at, rowH, 10.5f, 0xFF000000.toInt() or score.grade.colour, Type.SEMIBOLD)
+                Look.textRight(score.figures, mapAt + 80f, at, rowH, 14f, Look.SOFT, Type.CONDENSED)
+            }
+            val deaths = run.players.single().deaths
+            val values = listOf(RunSummary.score(run.best), "${run.roomsCleared}", run.floorSecrets?.toString() ?: NOTHING, "$deaths")
+            values.forEachIndexed { c, value ->
+                Look.textRight(value, columns[c + 1], at, rowH, 14f, if (c == 3 && deaths == 0) Look.FAINT else Look.SOFT, Type.CONDENSED)
+            }
+            clippedHit(left, at, w, rowH, from, view) { show(solos, solos.indexOf(run)) }
+        }
+        Sk.unclip()
+        scrollbar(right + 3f, from, view)
+    }
+
     // --- history ---------------------------------------------------------------------------------
 
     private fun history(x: Float, y: Float, top: Float, h: Float) {
@@ -516,7 +600,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val w = PANEL_W - PAD * 2
         val columns = floatArrayOf(x + 194f, x + 330f, x + 381f, x + 452f, x + 529f, x + 568f)
         val mapAt = x + 212f
-        val heads = listOf("Time", "Rooms", "Secrets", "Your score", "Best clearer")
+        val heads = listOf("Clear", "Rooms", "Secrets", "Your score", "Best clearer")
         heads.forEachIndexed { i, head -> Look.textRight(head, columns[i], top, 16f, 9.5f, Look.FAINT) }
         Look.text("Map", mapAt, top, 16f, 9.5f, Look.FAINT)
         Look.text("Blood camp", columns[5], top, 16f, 9.5f, Look.FAINT)
@@ -524,9 +608,9 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         val from = top + 20f
         val view = h - 20f
         val rowH = 38f
-        scrollable(runs.size * rowH, view)
+        scrollable(kept.size * rowH, view)
         Sk.clip(x, from, w, view)
-        runs.forEachIndexed { i, run ->
+        kept.forEachIndexed { i, run ->
             val at = from + i * rowH - scroll
             if (at + rowH < from || at > from + view) return@forEachIndexed
             if (hovered(x, at, w, rowH) && mouseY in from..from + view) Sk.fill(x, at, w, rowH, Look.RAISED, 4f)
@@ -535,13 +619,16 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             Look.text(WHEN.format(Instant.ofEpochMilli(run.startedAt)), x + 78f, at, rowH, 10.5f, Look.SOFT)
             val own = run.rows.firstOrNull { it.name == run.self }
             val values = listOf(
-                if (run.finished) RunSummary.time(run.ticks) else "left early", "${run.roomsCleared}", run.floorSecrets?.toString() ?: NOTHING,
+                "", "${run.roomsCleared}", run.floorSecrets?.toString() ?: NOTHING,
                 own?.let { RunSummary.score(it.score) } ?: NOTHING, RunSummary.score(run.best),
             )
             values.forEachIndexed { c, value ->
                 val best = c == 3 && own != null && !own.campOnly && own.score == run.best
                 Look.textRight(value, columns[c], at, rowH, if (c == 3) 18f else 14f, if (best) Look.TORCH else if (c == 3) Look.TEXT else Look.SOFT, Type.CONDENSED)
             }
+            val clear = run.clearTime
+            Look.textRight(clear?.let(RunSummary::time) ?: NOTHING, columns[0], at + 4f, 17f, 14f, if (clear == null) Look.FAINT else Look.TORCH, Type.CONDENSED)
+            Look.textRight(if (run.finished) "run ${RunSummary.time(run.ticks)}" else "left early", columns[0], at + 20f, 12f, 9.5f, Look.FAINT)
             run.mapScore?.let { score ->
                 Look.text(score.grade.label, mapAt, at, rowH, 10.5f, 0xFF000000.toInt() or score.grade.colour, Type.SEMIBOLD)
                 Look.textRight(score.figures, mapAt + 80f, at, rowH, 14f, Look.SOFT, Type.CONDENSED)
@@ -554,10 +641,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
                 val after = Look.text(grade, end + 6f, at, rowH, 11f, 0xFF000000.toInt() or RunSummary.gradeColour(grade), Type.SEMIBOLD)
                 Look.text(Sk.fit(camp.name, x + w - after - 8f, 10f), after + 6f, at, rowH, 10f, Look.FAINT)
             }
-            clippedHit(x, at, w, rowH, from, view) {
-                show(i)
-                open(Tab.RUN)
-            }
+            clippedHit(x, at, w, rowH, from, view) { show(kept, i) }
         }
         Sk.unclip()
         scrollbar(x + w + 3f, from, view)
@@ -576,7 +660,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             if (setting === settings.first()) at += designs(x, at, w)
         }
         val right = button("Open debug folder", x, at + 8f, ::openFolder) + 8f
-        runs.firstOrNull()?.let { run ->
+        RunStore.latest?.let { run ->
             button("Show the last run in chat", right, at + 8f) {
                 onClose()
                 RunSummary.print(run)
@@ -641,6 +725,13 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     }
 
     // --- state -----------------------------------------------------------------------------------
+
+    /** Opens a run out of one of the lists. */
+    private fun show(list: List<RunRecord>, i: Int) {
+        runs = list
+        show(i)
+        open(Tab.RUN)
+    }
 
     /** Opens run [i] and draws its routes in once, from the first step to the last. */
     private fun show(i: Int) {
@@ -773,6 +864,9 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         const val ROW = 37f
         const val CAMP = 52f
         const val LINE = 16f
+
+        /** Where the best times of the solo clears end. */
+        const val FLOORS = 158f
 
         /** Where the column of scores ends. */
         const val SCORE = 40f

@@ -43,11 +43,12 @@ class.
   plays. Hypixel shows that counter only to those in the room, so it is what you saw, plus a full count
   at the green checkmark. With NoammAddons installed the mod also reads the counters off its map, which
   NoammAddons shares between its users in a party. `?/7` is a room nobody's counter was seen for.
-- Drag the timeline or press play to watch the run again. Red is the blood camp, crosses are deaths.
+- Drag the timeline or press play to watch the run again. Red is the blood camp, crosses are deaths, and the yellow line is 300 score.
 - The button next to the time sets how fast: 1× is the original speed, up to 20×. It is remembered.
 - Arrow keys: up and down for the players, left and right for the runs. Space plays, 1 to 5 set its speed, Tab changes the page.
 
-The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are listed under History.
+The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are listed under History. Solo clears
+have a [list of their own](#solo-clears).
 
 | Command | |
 |---|---|
@@ -118,6 +119,33 @@ per player. The same goes for a zero that cannot be: Hypixel's answers sometimes
 counts do not fit the party's total. While another player has no count, a zero stands unless the estimate has
 six or more for that player: what is missing is most likely the other's.
 
+## The clear time
+
+The clear is done at **300 score**, because from then on you may enter the boss. Waiting at the portal does not
+count. Hypixel does not say when that is, so this mod takes it from the ones that do:
+
+| Mod | |
+|---|---|
+| Odin | `300 Score Alert`, on by default |
+| NoammAddons | its line `300 score reached in 5m 12s` |
+| Devonian | `ScoreTime` |
+| Skyblocker, Stella | the title or the party message for 300 score. They name no time, so the moment counts |
+
+If only a teammate has such a mod, its message in party chat is enough. Without any, there is no clear time and
+you see how long the whole run took. The time changes nobody's Clear Score: rooms after 300 still count.
+
+## Solo clears
+
+A run counts as solo if you were the only player in it from the start and reached 300 score. It does not matter
+whether you go on to the boss or leave.
+
+They are listed under **Solo** in `/sa`, by floor and fastest first, and not in the History. A click opens the run.
+After the run, chat says how the time compares with your best on that floor. The last 200 stay in
+`config/sighteaddons/solo/`, and the fastest of each floor always does. Runs from before 2.2.0 have no clear time
+and stay in the History.
+
+A Mage who is alone is scored like every other clearer.
+
 ## The map score
 
 `Map: Super Hard 17.7` is what all rooms of the map are worth together, cleared or not. More points are more to
@@ -137,7 +165,7 @@ The two at the ends are rare, about one map in ten together.
 - In 15 full M7 runs the map score went along with how long the clear took, but loosely: the party matters as much.
 - Secrets are not in it. Every map had 50 to 62, and more of them did not make a clear longer.
 - The way to blood and between the rooms is not in it either.
-- It is shown after the run only, as it would give away rooms nobody has opened. A run left early has none.
+- It is shown after the run only, as it would give away rooms nobody has opened. A run left before 300 score has none.
 
 ## What leaves your machine
 
@@ -146,7 +174,8 @@ downloads its native renderer.
 
 **The debug file** is off by default. Switched on, each run is written to
 `config/sighteaddons/debug/run-<date>-<floor>.jsonl`, with players as `P1` to `P5`. It also keeps
-the lines about the party or about secrets that other mods print after a run, with names replaced. Sharing it is up to
+the lines about the party or about secrets that other mods print after a run, and what they print about 300
+score during it, with names replaced. Sharing it is up to
 you.
 
 ## Performance

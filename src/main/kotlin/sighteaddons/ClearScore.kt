@@ -11,7 +11,7 @@ package sighteaddons
  *
  * **The Mage** gets the blood camp and nothing else ([BloodCamp.points]), and takes nothing from the others
  * either: a room or a crypt on the way to blood is shared among the clearers who were there. Their secrets are
- * counted like everybody's, but bring them no points.
+ * counted like everybody's, but bring them no points. A Mage who is alone in the dungeon is a clearer.
  */
 object ClearScore {
     const val SECRET = 0.25
@@ -95,8 +95,10 @@ object ClearScore {
     /** The clearers, best first, and after them whoever only camped. */
     fun rows(run: Run): List<Row> {
         val camper = camper(run)
-        val aside = camper?.takeIf(::isMage)?.name
+        val aside = camper?.takeIf { isMage(it) && run.players.size > 1 }?.name
         val secrets = secrets(run)
+        // Alone, the party's total is the player's own.
+        val alone = run.players.size == 1 && run.floorSecrets != null
         val onlyOne = rest(run) != null && run.players.count { it.name !in run.knownSecrets } == 1
         val crypts = HashMap<String, Double>()
         val rooms = HashMap<String, MutableList<RoomShare>>()
@@ -125,7 +127,7 @@ object ClearScore {
                 },
                 rooms = own,
                 secrets = found,
-                secretsExact = player.name in run.knownSecrets,
+                secretsExact = alone || player.name in run.knownSecrets,
                 secretsGuessed = found != null && player.name !in run.knownSecrets && !onlyOne,
                 deaths = player.deaths,
                 camper = camping,

@@ -41,6 +41,8 @@ class RunRecord(
     private val seenDoors: List<Door>? = null,
     /** Cells of rooms that the map showed, but nobody ever opened. */
     val unopened: List<Pos> = emptyList(),
+    /** When 300 score was reached. Null if it never was, or if no mod said so. */
+    val reached: ScoreTime.Reached? = null,
 ) {
     class Room(
         val kind: String,
@@ -81,7 +83,13 @@ class RunRecord(
     val mapScore by lazy { MapScore.of(this) }
     val roomsCleared get() = rooms.count { it.score.cleared }
 
-    /** When the clear was over: the last thing that happened on the map. */
+    /** How long the clear took, up to 300 score, in ticks. Null without that. */
+    val clearTime: Int? = reached?.let { it.seconds?.times(20) ?: it.at.takeUnless { late } }
+
+    /** Cleared alone, from the first room to 300 score. Those have a list of their own. */
+    val solo = players.size == 1 && !late && clearTime != null
+
+    /** Where the replay ends: the last thing that happened on the map. */
     val clearTicks by lazy {
         maxOf(
             tracks.values.maxOfOrNull { if (it.size == 0) 0 else it.tick(it.size - 1) } ?: 0,
@@ -92,7 +100,7 @@ class RunRecord(
 
     /** The same run, with better secret counts. */
     fun withSecrets(known: Map<String, Int>) = RunRecord(
-        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths, seenDoors, unopened,
+        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths, seenDoors, unopened, reached,
     )
 
     fun toJson(): JsonObject {
@@ -108,6 +116,12 @@ class RunRecord(
         out.addProperty("bloodOpenAt", bloodOpenAt)
         out.addProperty("bloodDoneAt", bloodDoneAt)
         out.addProperty("floorSecrets", floorSecrets)
+        reached?.let {
+            out.add("reached", JsonObject().apply {
+                addProperty("at", it.at)
+                addProperty("seconds", it.seconds)
+            })
+        }
         out.add("knownSecrets", counts(knownSecrets))
         out.add("players", array(players) { player ->
             JsonObject().apply {
@@ -214,6 +228,8 @@ class RunRecord(
                     Door(Pos(door["x"].asInt, door["z"].asInt), door["east"].asBoolean, Door.Kind.valueOf(door["kind"].asString), door.optional("openedAt")?.asInt)
                 },
                 unopened = json.optional("unopened")?.asJsonArray?.let { cells -> List(cells.size() / 2) { Pos(cells[it * 2].asInt, cells[it * 2 + 1].asInt) } }.orEmpty(),
+                // Runs from before 2.2.0 do not know.
+                reached = json.optional("reached")?.asJsonObject?.let { ScoreTime.Reached(it["at"].asInt, it.optional("seconds")?.asInt) },
             )
         }
     }
@@ -222,11 +238,15 @@ class RunRecord(
 /**
  * The last runs, on this machine: one compressed file each in `config/sighteaddons/runs/`. They hold the
  * party's names, because the map needs them, and are never sent anywhere.
+ *
+ * Solo clears are kept apart from them in `config/sighteaddons/solo/`, so no party run pushes one out.
  */
 object RunStore {
     private const val KEEP = 50
     private const val SUFFIX = ".json.gz"
+    private const val KEEP_SOLO = 200
     private val DIR: Path = Config.DIR.resolve("runs")
+    private val SOLO: Path = Config.DIR.resolve("solo")
     private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss").withZone(ZoneId.systemDefault())
     private val NAME = Regex("""\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\w+\.json\.gz""")
 
@@ -235,20 +255,42 @@ object RunStore {
     var runs: List<RunRecord> = emptyList()
         private set
 
+    /** The solo clears, newest first. */
+    @Volatile
+    var solos: List<RunRecord> = emptyList()
+        private set
+
+    val latest get() = listOfNotNull(runs.firstOrNull(), solos.firstOrNull()).maxByOrNull { it.startedAt }
+
     /** Reads what is there. Called once, off the client thread. */
     fun load() {
         val read = files(DIR).take(KEEP).mapNotNull(::read)
-        synchronized(this) { runs = (runs + read).take(KEEP) }
+        val alone = files(SOLO).mapNotNull(::read)
+        synchronized(this) {
+            runs = (runs + read).take(KEEP)
+            solos = solos + alone
+        }
     }
 
     fun add(run: RunRecord) {
-        synchronized(this) { runs = (listOf(run) + runs).take(KEEP) }
+        synchronized(this) {
+            if (run.solo) {
+                val old = tooMany(solos)
+                solos = listOf(run) + (solos - old)
+                writer.execute { old.forEach { delete(SOLO, it) } }
+            } else {
+                runs = (listOf(run) + runs).take(KEEP)
+            }
+        }
         save(run)
     }
 
     /** Puts [new] in the place of [old]. They started at the same time, so the file is the same as well. */
     fun replace(old: RunRecord, new: RunRecord) {
-        synchronized(this) { runs = runs.map { if (it === old) new else it } }
+        synchronized(this) {
+            runs = runs.map { if (it === old) new else it }
+            solos = solos.map { if (it === old) new else it }
+        }
         save(new)
     }
 
@@ -256,7 +298,7 @@ object RunStore {
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "sighteaddons-runs").apply { isDaemon = true } }
 
     private fun save(run: RunRecord) {
-        writer.execute { write(DIR, run) }
+        writer.execute { if (run.solo) write(SOLO, run, Int.MAX_VALUE) else write(DIR, run) }
     }
 
     /** Waits for the last run to be on disk: the game is closing. */
@@ -264,12 +306,29 @@ object RunStore {
         runCatching { writer.submit {}.get(2, TimeUnit.SECONDS) }
     }
 
-    internal fun write(dir: Path, run: RunRecord) {
+    /** The fastest solo clear of [floor]. */
+    fun best(floor: String): RunRecord? = solos.filter { it.floor == floor }.minByOrNull { it.clearTime!! }
+
+    /** What has to go for one more to fit in: the oldest, but never the fastest of a floor. */
+    internal fun tooMany(solos: List<RunRecord>, keep: Int = KEEP_SOLO): Set<RunRecord> {
+        val fastest = solos.groupBy { it.floor }.values.map { floor -> floor.minBy { it.clearTime!! } }.toSet()
+        return solos.filter { it !in fastest }.takeLast((solos.size + 1 - keep).coerceAtLeast(0)).toSet()
+    }
+
+    private fun file(dir: Path, run: RunRecord): Path {
+        val floor = run.floor.filter(Char::isLetterOrDigit).ifEmpty { "unknown" }
+        return dir.resolve("${STAMP.format(Instant.ofEpochMilli(run.startedAt))}-$floor$SUFFIX")
+    }
+
+    private fun delete(dir: Path, run: RunRecord) {
+        runCatching { Files.deleteIfExists(file(dir, run)) }
+    }
+
+    internal fun write(dir: Path, run: RunRecord, keep: Int = KEEP) {
         try {
             Files.createDirectories(dir)
-            val floor = run.floor.filter(Char::isLetterOrDigit).ifEmpty { "unknown" }
-            Files.write(dir.resolve("${STAMP.format(Instant.ofEpochMilli(run.startedAt))}-$floor$SUFFIX"), encode(run))
-            files(dir).drop(KEEP).forEach { Files.deleteIfExists(it) }
+            Files.write(file(dir, run), encode(run))
+            files(dir).drop(keep).forEach { Files.deleteIfExists(it) }
         } catch (e: Exception) {
             SighteAddons.LOGGER.error("Could not save the run", e)
         }
