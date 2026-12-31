@@ -112,7 +112,8 @@ A real count always wins. Only players without one, or everybody if no such mod 
 marked `~` as well: each room's secrets go to those who were in it, mostly to whoever stayed longest and
 mainly for the time after it was cleared. In three runs that ADM counted, it was off by 0.4 to 1.1 secrets
 per player. The same goes for a zero that cannot be: Hypixel's answers sometimes come too early, and then the
-counts do not fit the party's total.
+counts do not fit the party's total. While another player has no count, a zero stands unless the estimate has
+six or more for that player: what is missing is most likely the other's.
 
 ## What leaves your machine
 

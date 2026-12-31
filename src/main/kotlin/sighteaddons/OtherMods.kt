@@ -169,22 +169,26 @@ internal object OtherMods {
     private val JUST_COUNT = Regex("""\s*(?:\([^)\d]*\)|\[[^]\d]*])?[^\w\d]*""" + NUMBER + """[^\w]*""")
 
     /**
-     * The [counts] held against the run's own [total]. They stand as the mods gave them, with one exception:
-     * a zero while a good part of the total is missing is a lookup that came too early, not a count. The same
-     * goes for one among counts that add up to more than the total, so some of them have to be wrong, if by
-     * the [guess] that player did find some.
+     * The [counts] held against the run's own [total]. They stand as the mods gave them, except for a zero
+     * that came of asking Hypixel too early:
+     * - if there is a count for [everybody] and a good part of the total is missing, it is the zero's;
+     * - if somebody has no count, what is missing may just as well be theirs, and if the counts add up to more
+     *   than the total, any of them can be wrong. Then a zero falls only if by the [guess] that player found many.
      */
-    fun settled(counts: Map<String, Int>, total: Int?, guess: Map<String, Double> = emptyMap()): Map<String, Int> {
+    fun settled(counts: Map<String, Int>, total: Int?, guess: Map<String, Double> = emptyMap(), everybody: Boolean = true): Map<String, Int> {
         val sum = counts.values.sum()
         return when {
-            total == null || sum < total - LATE -> counts.filterValues { it > 0 }
-            sum > total + LATE -> counts.filter { (name, count) -> count > 0 || (guess[name] ?: 0.0) < DOUBT }
+            total == null || (everybody && sum < total - LATE) -> counts.filterValues { it > 0 }
+            sum < total - LATE || sum > total + LATE -> counts.filter { (name, count) -> count > 0 || (guess[name] ?: 0.0) < DOUBT }
             else -> counts.toMap()
         }
     }
 
-    /** A zero is not believed of somebody who most likely found this many. */
-    private const val DOUBT = 3.0
+    /**
+     * A zero is not believed of somebody who by the estimate found this many. In 14 logged runs the estimate
+     * was up to 3.6 too high, and those with a wrong zero had 9.5 and more.
+     */
+    private const val DOUBT = 6.0
 
     /** Secrets the tab list may still have been missing when the run ended. */
     internal const val LATE = 2

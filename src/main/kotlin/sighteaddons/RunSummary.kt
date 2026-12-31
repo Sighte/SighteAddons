@@ -161,7 +161,9 @@ object RunSummary {
             seenDoors = if (entrance == null || physical == null) null else DoorTracker.doors(entrance, size, physical, bloodAt),
             unopened = if (entrance == null || physical == null) emptyList() else DoorTracker.unopened(entrance, size, physical),
         )
-        return if (counted) run.withSecrets(OtherMods.settled(OtherMods.counts(), run.floorSecrets, ClearScore.guess(run.asScored()))) else run
+        if (!counted) return run
+        val counts = OtherMods.counts()
+        return run.withSecrets(OtherMods.settled(counts, run.floorSecrets, ClearScore.guess(run.asScored()), everybody = run.players.all { it.name in counts }))
     }
 
     private fun log(result: RunRecord) {

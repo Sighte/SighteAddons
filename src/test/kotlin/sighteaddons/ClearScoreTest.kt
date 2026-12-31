@@ -194,6 +194,28 @@ class ClearScoreTest {
         assertEquals(mapOf("P1" to 43, "P3" to 0), OtherMods.settled(mapOf("P1" to 43, "P3" to 0), 43, mapOf("P3" to 9.0)))
     }
 
+    private val zeroRight = """
+            7;1=44,3=76,4=56,2=76;3=28,2=492,5=24 8;1=104,3=228,4=40,2=228,5=200;1=48,3=28,4=96,2=56,5=820 4;1=108,4=80;1=36,4=100,2=440
+            2;1=152,4=32;1=140,4=144 4;2=12,5=12;1=32,3=32,2=372,5=44 1;3=76,2=92,5=80;3=20,4=52,2=56,5=208
+            3;1=188;1=100 2;3=52,4=32,2=56,5=48;3=24,2=56,5=232 2;3=84,2=88,5=68;3=408,2=36,5=48
+            2;1=16,2=32;1=8,2=132 6;1=56;1=72,4=100,5=584 7;4=320;4=104,2=328
+    """
+
+    /** ADM knew four of the five: the zero was right, and the 18 that were missing are the fifth's. */
+    @Test
+    fun `a zero stands while somebody else has no count`() {
+        val adm = mapOf("P1" to 5, "P2" to 24, "P3" to 2, "P4" to 0)
+        val guess = ClearScore.guess(logged(49, zeroRight))
+        assertTrue(guess.getValue("P4") > 3.0)
+        val known = OtherMods.settled(adm, 49, guess, everybody = false)
+        assertEquals(adm, known)
+        val rows = ClearScore.rows(logged(49, zeroRight, known)).associateBy { it.name }
+        assertEquals(0.0, rows["P4"]!!.secrets)
+        assertEquals(18.0, rows["P5"]!!.secrets)
+        // Unless they must have found some: P3 was alone in the rooms where they were.
+        assertEquals(mapOf("P2" to 7), OtherMods.settled(mapOf("P2" to 7, "P3" to 0), 46, mapOf("P3" to 9.5), everybody = false))
+    }
+
     @Test
     fun `known secrets stand and the only one left out gets the rest`() {
         val rows = rows(listOf(archer, healer), pair, floorSecrets = 20, known = mapOf("Arc" to 13))
