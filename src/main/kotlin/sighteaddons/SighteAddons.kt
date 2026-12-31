@@ -34,7 +34,7 @@ class SighteAddons : ClientModInitializer {
 
     override fun onInitializeClient() {
         Config.load()
-        Thread({ RoomDatabase.size; RoomWeights.load(); RunStore.load() }, "sighteaddons-load").apply { isDaemon = true }.start()
+        Thread({ RoomDatabase.size; RoomWeights.warmUp(); RunStore.load() }, "sighteaddons-load").apply { isDaemon = true }.start()
 
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             dispatcher.register(

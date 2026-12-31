@@ -67,15 +67,21 @@ The last 50 runs stay on your machine, in `config/sighteaddons/runs/`, and are l
 
 The Mage on the way to blood is left out of rooms and crypts, so nobody loses points by clearing next to them.
 
-| Room | Worth |
-|---|---|
-| ordinary | `0.75 · √segments`: 0.75 for a 1x1, 1.5 for a 1x4 or 2x2 |
-| puzzle | 1.0 · Water Board 1.5 · Ice Fill 2.0 |
-| special: miniboss, rare, trap | 1.0 flat, like a hard 1x1 |
-| blood, entrance, fairy | nothing |
+A room is worth how long it takes: `0.75 · √(its time / the median time)`, from the average clears of 2,105
+runs (`roomtimes.json`, September 2026). Four times the time is twice the worth. The times come with the mod,
+so everybody has the same ones. Some examples:
 
-Ordinary rooms and puzzles move from there towards their measured clear time, if version 1.x left its
-`config/sighteaddons/roomstats.json` behind: at ten recorded clears both count the same.
+| Room | Average clear | Worth |
+|---|---|---|
+| Zodd | 1.7 s | 0.45 |
+| minibosses, Old Trap | 3.0 to 3.7 s | 0.60 to 0.66 |
+| Skull | 8.1 s | 0.97 |
+| New Trap | 9.3 s | 1.05 |
+| Slime | 17.9 s | 1.45 |
+| Ice Fill | 36.1 s | 2.06 |
+
+Without a time, an ordinary room is worth `0.75 · √segments`, a puzzle or trap 1.0 and a miniboss 0.63. Rare
+rooms were seen a few times at most and stay close to 1.0. Blood, entrance and fairy are worth nothing.
 
 **The Mage** gets the blood camp and nothing else, from the door opening to "You may pass.", in
 Hypixel's own ticks:
