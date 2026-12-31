@@ -26,6 +26,9 @@ picks it:
 - **Best first**: the best clearer up front, everybody else below.
 - **Text**: plain text. A chat too narrow for one of the others gets this too.
 
+The headline also says how hard the map was, like `Map: Hard 17.7` (see [below](#the-map-score)). A chat too
+narrow for it leaves it out.
+
 `Show the last run in chat` in the settings prints the last run again in the design you picked.
 
 `/sa` opens the **map of the run**: the dungeon as it was, with everybody's route in the colour of their
@@ -114,6 +117,17 @@ mainly for the time after it was cleared. In three runs that ADM counted, it was
 per player. The same goes for a zero that cannot be: Hypixel's answers sometimes come too early, and then the
 counts do not fit the party's total. While another player has no count, a zero stands unless the estimate has
 six or more for that player: what is missing is most likely the other's.
+
+## The map score
+
+`Map: Hard 17.7` is what all rooms of the map are worth together, cleared or not. More points are more to
+clear. Whether that is Easy, Normal or Hard depends on the size of the map: a usual one with 36 cells comes to
+about 16, one with 30 to about 14. Five percent less is Easy, five percent more is Hard.
+
+- In 15 full M7 runs the map score went along with how long the clear took, but loosely: the party matters as much.
+- Secrets are not in it. Every map had 50 to 62, and more of them did not make a clear longer.
+- The way to blood and between the rooms is not in it either.
+- It is shown after the run only, as it would give away rooms nobody has opened. A run left early has none.
 
 ## What leaves your machine
 

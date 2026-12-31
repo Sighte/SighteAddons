@@ -49,7 +49,7 @@ internal class ChatLine(private val measure: (Component) -> Float) {
 
     private fun glyphs(glyphs: String, rgb: Int) = text(glyphs, rgb, GLYPHS)
 
-    private fun width(content: ChatLine.() -> Unit) = ChatLine(measure).apply(content).x
+    fun width(content: ChatLine.() -> Unit) = ChatLine(measure).apply(content).x
 
     // --- columns ---------------------------------------------------------------------------------
 

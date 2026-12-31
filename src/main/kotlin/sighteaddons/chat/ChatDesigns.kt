@@ -57,7 +57,7 @@ internal object ChatDesigns {
 
         val head = line {
             headline {
-                floorAndTime()
+                floorAndTime(rooms - 14)
                 right(rooms) { icon(Icon.ROOM, DIM) }
                 right(secrets) { icon(Icon.CHEST, DIM) }
                 if (anyDeaths) right(deaths) { icon(Icon.SKULL, DIM) }
@@ -87,9 +87,8 @@ internal object ChatDesigns {
         listOf(
             line {
                 headline {
-                    floorAndTime()
                     // Two tiles are not wide enough for both ends of the headline.
-                    if (rows.size > 2 && !(run.late && rows.size < 5)) totals(end)
+                    if (rows.size > 2 && !(run.late && rows.size < 5)) ends(end) else floorAndTime(end)
                 }
             },
             each { row, _ ->
@@ -140,8 +139,7 @@ internal object ChatDesigns {
         val lines = mutableListOf(
             line {
                 headline {
-                    floorAndTime()
-                    totals(end - 1)
+                    ends(end - 1)
                 }
             },
             segments(Shape.TALL) { _, _ -> },
@@ -224,10 +222,16 @@ internal object ChatDesigns {
             headline {
                 over(end, plate, Shape.TALL) {
                     fill(2, colour(first), Shape.TALL)
-                    right(end - 6) {
+                    val floor: ChatLine.() -> Unit = {
                         if (run.late) text("joined late", DIM, ChatLine.TEXT).gap(5)
                         text(run.floor, WHITE, ChatLine.STRONG).gap(4).text(RunSummary.time(run.ticks), SOFT, ChatLine.TEXT)
                     }
+                    val both: ChatLine.() -> Unit = {
+                        mapScore(ChatLine.TEXT)
+                        gap(9).floor()
+                    }
+                    // The best clearer's name reaches up into this line.
+                    right(end - 6, if (run.mapScore != null && width(both) <= end - 6 - names - name) both else floor)
                 }
             }
         }

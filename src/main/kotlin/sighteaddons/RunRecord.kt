@@ -78,6 +78,7 @@ class RunRecord(
 
     /** The best clearer's score. The Mage is on another scale. */
     val best by lazy { clearers.maxOfOrNull { it.score ?: 0.0 } ?: 0.0 }
+    val mapScore by lazy { MapScore.of(this) }
     val roomsCleared get() = rooms.count { it.score.cleared }
 
     /** When the clear was over: the last thing that happened on the map. */

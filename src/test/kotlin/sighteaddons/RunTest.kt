@@ -247,16 +247,17 @@ class RunTest {
     fun `the Mage has a line of their own`() {
         val text = lines(50.0)
         assertEquals("Clear Score  M7  6:04 · 2 rooms", text[0])
-        assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ? secrets", text[1])
-        assertEquals(" Blood camp Mag 50.0s  B  7.5 points ☠1", text[2])
-        assertEquals(" Blood camp Mag not finished ☠1", lines(null)[2])
+        assertEquals(" Map: Hard 5.0", text[1])
+        assertEquals(" 05.0 " + "|".repeat(20) + " Arc 1 room · ? secrets", text[2])
+        assertEquals(" Blood camp Mag 50.0s  B  7.5 points ☠1", text[3])
+        assertEquals(" Blood camp Mag not finished ☠1", lines(null)[3])
     }
 
     @Test
     fun `the kick is only offered past a minute, and never against oneself`() {
-        assertFalse(lines(59.0)[2].contains("/p kick"))
-        assertEquals(" Blood camp Mag 61.0s  Kick  0.0 points ☠1  [/p kick]", lines(61.0)[2])
-        assertFalse(lines(61.0, self = "Mag")[2].contains("/p kick"))
+        assertFalse(lines(59.0)[3].contains("/p kick"))
+        assertEquals(" Blood camp Mag 61.0s  Kick  0.0 points ☠1  [/p kick]", lines(61.0)[3])
+        assertFalse(lines(61.0, self = "Mag")[3].contains("/p kick"))
     }
 
     @Test
@@ -272,6 +273,8 @@ class RunTest {
 
     @Test
     fun `the debug file has no names in it`() {
+        // Other tests mention players too.
+        RunLog.finish(null, keep = false)
         val line = RunLog.line("cleared", 80, arrayOf("room" to "Mines", "ticks" to RunLog.aliased(mapOf("Sighte" to 40)), "n" to null))
         assertEquals("""{"t":80,"e":"cleared","room":"Mines","ticks":"P1=40","n":null}""", line)
         RunLog.finish(null, keep = false)

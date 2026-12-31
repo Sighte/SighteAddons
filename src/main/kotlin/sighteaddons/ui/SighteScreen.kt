@@ -151,6 +151,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             "${run.roomsCleared} rooms", run.floorSecrets?.let { "$it secrets" }, if (run.late) "joined late" else null, if (run.finished) null else "left early",
         )
         for (fact in facts) at = Look.text(fact, at, y + 8f, 30f, 10.5f, Look.SOFT) + 10f
+        run.mapScore?.let { score ->
+            at = Look.text("Map:", at, y + 8f, 30f, 10.5f, Look.SOFT) + 3f
+            at = Look.text(score.grade.label, at, y + 8f, 30f, 10.5f, 0xFF000000.toInt() or score.grade.colour, Type.SEMIBOLD) + 3f
+            Look.text(score.figures, at, y + 8f, 30f, 10.5f, family = Type.SEMIBOLD)
+        }
         stepper(x + MAP + GUTTER, y)
 
         val bar = top + MAP + 8f
@@ -509,9 +514,11 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private fun history(x: Float, y: Float, top: Float, h: Float) {
         Look.text("History", x, y + 7f, 30f, 18f, family = Type.SEMIBOLD)
         val w = PANEL_W - PAD * 2
-        val columns = floatArrayOf(x + 226f, x + 288f, x + 354f, x + 434f, x + 524f, x + 572f)
+        val columns = floatArrayOf(x + 200f, x + 324f, x + 376f, x + 448f, x + 526f, x + 566f)
+        val mapAt = x + 222f
         val heads = listOf("Time", "Rooms", "Secrets", "Your score", "Best clearer")
         heads.forEachIndexed { i, head -> Look.textRight(head, columns[i], top, 16f, 9.5f, Look.FAINT) }
+        Look.text("Map", mapAt, top, 16f, 9.5f, Look.FAINT)
         Look.text("Blood camp", columns[5], top, 16f, 9.5f, Look.FAINT)
         Sk.fill(x, top + 18f, w, 1f, Look.LINE)
         val from = top + 20f
@@ -534,6 +541,10 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             values.forEachIndexed { c, value ->
                 val best = c == 3 && own != null && !own.campOnly && own.score == run.best
                 Look.textRight(value, columns[c], at, rowH, if (c == 3) 18f else 14f, if (best) Look.TORCH else if (c == 3) Look.TEXT else Look.SOFT, Type.CONDENSED)
+            }
+            run.mapScore?.let { score ->
+                Look.text(score.grade.label, mapAt, at, rowH, 10.5f, 0xFF000000.toInt() or score.grade.colour, Type.SEMIBOLD)
+                Look.textRight(score.figures, mapAt + 58f, at, rowH, 14f, Look.SOFT, Type.CONDENSED)
             }
             val camp = run.rows.firstOrNull { it.camper }?.takeIf { it.bloodSeconds != null }
             if (camp != null) {

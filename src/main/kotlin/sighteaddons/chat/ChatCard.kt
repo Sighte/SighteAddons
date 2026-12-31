@@ -29,13 +29,27 @@ internal class ChatCard(val run: RunRecord, val width: Int, private val measure:
     /** The headline of every design. It opens the map. */
     fun ChatLine.headline(content: ChatLine.() -> Unit) = part(RunSummary.plain("Click for the map", SOFT), OPEN_MAP, content)
 
-    fun ChatLine.floorAndTime() {
+    /** [end] is where the next thing in the line starts. The map's score gives way to it. */
+    fun ChatLine.floorAndTime(end: Int) {
         text(run.floor, WHITE, bold = true).gap(5).text(RunSummary.time(run.ticks), SOFT)
         if (run.late) gap(6).text("joined late", DIM)
+        val map: ChatLine.() -> Unit = { mapScore() }
+        if (run.mapScore != null && x + 9 + width(map) <= end) gap(9).map()
     }
 
-    fun ChatLine.totals(end: Int) = right(end) {
+    fun ChatLine.mapScore(font: FontDescription? = null) {
+        val map = run.mapScore ?: return
+        text("Map: ", DIM, font).text(map.grade.label, map.grade.colour, font).text(" ${map.figures}", WHITE, font)
+    }
+
+    private val totals: ChatLine.() -> Unit = {
         text((if (run.roomsCleared == 1) "1 room" else "${run.roomsCleared} rooms") + (run.floorSecrets?.let { ", $it secrets" } ?: ""), SOFT)
+    }
+
+    /** The floor and the time on the left, and the party's totals up to [end]. */
+    fun ChatLine.ends(end: Int) {
+        floorAndTime(end - Math.ceil(width(totals).toDouble()).toInt() - 6)
+        right(end, totals)
     }
 
     /** A player's part of a line: pointing at it shows what the score is made of. */

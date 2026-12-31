@@ -245,6 +245,15 @@ object RunSummary {
                         .withHoverEvent(HoverEvent.ShowText(text("Click for the map", GREY)))
                 },
         )
+        // On a line of its own: the one above is nearly as wide as the chat.
+        result.mapScore?.let { map ->
+            out.add(
+                Component.empty()
+                    .append(text(" Map: ", GREY))
+                    .append(text(map.grade.label, map.grade.colour).withStyle(ChatFormatting.BOLD))
+                    .append(text(" ${map.figures}", 0xFFFFFF)),
+            )
+        }
         for (row in result.clearers) out.add(clearer(row, result.best))
         result.camp?.let { out.add(camp(it, result.self)) }
         return out

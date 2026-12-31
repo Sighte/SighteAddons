@@ -95,6 +95,11 @@ class ChatStyleTest {
     }
 
     @Test
+    fun `the map's score is in every design at the default width`() = ChatStyle.entries.forEach { style ->
+        assertTrue(lines(style, run()).any { "Map: Hard" in it.string }, "$style")
+    }
+
+    @Test
     fun `a chat too narrow, an empty run and a Mage alone still print something`() = ChatStyle.entries.forEach { style ->
         assertTrue(lines(style, run(), 60).first().string.startsWith("Clear Score"))
         val empty = RunRecord(0, "E", true, false, 10, null, emptyList(), emptyList(), null, null, null, null, emptyMap(), emptyMap(), emptyList())

@@ -55,7 +55,7 @@ internal object ChatMap {
     }
 
     private fun ChatCard.head(line: ChatLine, left: Int, at: Columns) = line.headline {
-        to(left).floorAndTime()
+        to(left).floorAndTime(at.rooms - 14)
         right(at.rooms) { icon(Icon.ROOM, DIM) }
         right(at.secrets) { icon(Icon.CHEST, DIM) }
         if (anyDeaths) right(at.deaths) { icon(Icon.SKULL, DIM) }
