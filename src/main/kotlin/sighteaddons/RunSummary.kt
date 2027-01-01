@@ -241,8 +241,8 @@ object RunSummary {
     fun rooms(row: ClearScore.Row) = if (row.rooms.size == 1) "1 room" else "${row.rooms.size} rooms"
 
     fun classColour(dungeonClass: String): Int = when (dungeonClass.lowercase()) {
-        "archer" -> 0xF5A524
-        "berserk" -> 0xFF6B5E
+        "archer" -> 0xFF6B5E
+        "berserk" -> 0xF5A524
         "healer" -> 0xF08BD1
         "mage" -> 0x5CC8FF
         "tank" -> 0x5BD08A
