@@ -93,7 +93,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     override val backdropDimBottom get() = 0x80100D0A.toInt()
 
     /** One size, scaled to the window whatever the GUI scale. */
-    private val zoom get() = minOf(width / (PANEL_W + 20f), height / (PANEL_H + 16f), maxOf(1f, height / 540f))
+    private val zoom get() = minOf(viewW / (PANEL_W + 20f), viewH / (PANEL_H + 16f), maxOf(guiScale.toFloat(), viewH / 540f))
     private val mouseX get() = pointerX / zoom
     private val mouseY get() = pointerY / zoom
 
@@ -107,8 +107,8 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     override fun content() {
         hits.clear()
         advance()
-        val x = (width / zoom - PANEL_W) / 2
-        val y = (height / zoom - PANEL_H) / 2
+        val x = (viewW / zoom - PANEL_W) / 2
+        val y = (viewH / zoom - PANEL_H) / 2
         Sk.push()
         Sk.scale(zoom)
         Sk.shadow(x, y, PANEL_W, PANEL_H, 0x80000000.toInt(), RADIUS, blur = 30f, dy = 10f)
@@ -790,9 +790,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            val x = event.x().toFloat() / zoom
-            val y = event.y().toFloat() / zoom
-            hits.firstOrNull { it.contains(x, y) }?.let {
+            hits.firstOrNull { it.contains(mouseX, mouseY) }?.let {
                 it.action()
                 return true
             }
