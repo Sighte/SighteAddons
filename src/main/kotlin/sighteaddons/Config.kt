@@ -26,7 +26,7 @@ object Config {
     /** Read per-player secret counts that other installed mods print into the chat. */
     var otherMods = true
 
-    /** Send one line about the run to party chat when it ends. */
+    /** Send the run to party chat in a few lines when it ends. */
     var partyNote = false
 
     /** Write one log file per run, for sharing by hand. Never uploaded. */

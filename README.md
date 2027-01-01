@@ -29,9 +29,14 @@ picks it:
 The headline also says how hard the map was, like `Map: Super Hard 17.7` (see [below](#the-map-score)). A chat too
 narrow for it leaves it out.
 
-**Tell the party**, off by default, sends the run to party chat as one line, for those without the mod:
+**Tell the party**, off by default, sends the run to party chat in a few short lines, for those without the mod:
 
-`[SA] M7 clear 2:23 | Map: Super Hard 17.1 | Sighte 7.9, Mirabelle 4.5, Kestrel 3.0 | Blood: Zephyr_Q 46.2s S`
+```
+M7 clear 2:23 - Map: Super Hard 17.1
+#1 Sighte 7.9  #2 Mirabelle 4.5
+#3 Kestrel 3.0
+Blood: Zephyr_Q 46.2s (S)
+```
 
 It is sent once per run, also if several of you have it on, and not if you were alone, left early or joined late.
 
@@ -175,7 +180,7 @@ The two at the ends are rare, about one map in ten together.
 
 ## What leaves your machine
 
-Nothing, unless you switch on **Tell the party**: that line goes to your party chat on Hypixel. This mod asks no API
+Nothing, unless you switch on **Tell the party**: those lines go to your party chat on Hypixel. This mod asks no API
 and uploads no run, route, score or log. On the first launch BlackSkija
 downloads its native renderer.
 

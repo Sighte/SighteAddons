@@ -15,7 +15,7 @@ import sighteaddons.ui.SighteScreen
 
 /**
  * Wiring. Read-only towards the game: the item map, the tab list, the sidebar, blocks and chat go in;
- * client-side chat lines and one screen come out. Nothing is sent, except for the one line to the party that
+ * client-side chat lines and one screen come out. Nothing is sent, except for the few lines to the party that
  * [PartyNote] has a switch for, and nothing at all runs per frame unless the screen is open.
  *
  * What runs when, inside a dungeon:

@@ -16,29 +16,32 @@ class PartyNoteTest {
     )
 
     @Test
-    fun `says the whole run in one line`() {
+    fun `says the whole run in short lines`() {
         val run = run()
-        assertEquals("[SA] M7 clear 2:23 | Map: ${run.mapScore!!.grade.label} 3.0 | Arc 2.0, Ber 1.0 | Blood: Mag 46.2s S", PartyNote.text(run))
-        assertTrue(PartyNote.text(run(seconds = null)).startsWith("[SA] M7 6:40 | "))
-        assertFalse("Blood" in PartyNote.text(run(blood = null)))
+        assertEquals(listOf("M7 clear 2:23 - Map: ${run.mapScore!!.grade.label} 3.0", "#1 Arc 2.0  #2 Ber 1.0", "Blood: Mag 46.2s (S)"), PartyNote.lines(run))
+        assertTrue(PartyNote.lines(run(seconds = null)).first().startsWith("M7 6:40 - Map: "))
+        assertFalse(PartyNote.lines(run(blood = null)).any { "Blood" in it })
+        assertEquals(4, PartyNote.lines(run(names = listOf("Mag", "A", "B", "C", "D"))).size)
     }
 
     @Test
     fun `tells nobody to kick anybody`() {
-        assertTrue(PartyNote.text(run(blood = 61.3)).endsWith("Blood: Mag 61.3s"))
+        assertEquals("Blood: Mag 61.3s", PartyNote.lines(run(blood = 61.3)).last())
     }
 
     @Test
-    fun `the longest names fit`() {
-        val text = PartyNote.text(run(names = List(5) { "ABCDEFGHIJKLMNO$it" }, worth = 38.0, seconds = 1439))
-        assertTrue(text.length < 250 && text.endsWith("46.2s S"), text)
+    fun `no line is long, with the longest names either`() {
+        for (line in PartyNote.lines(run(names = List(5) { "ABCDEFGHIJKLMNO$it" }, worth = 38.0, seconds = 1439))) assertTrue(line.length <= 50, line)
     }
 
     @Test
-    fun `is not taken for another mod's counts when it comes back`() {
+    fun `is not taken for another mod's words when it comes back`() {
         val names = setOf("Mag", "Arc", "Ber")
         OtherMods.begin()
-        assertFalse(OtherMods.onLine(PartyNote.text(run()), names, 30, own = true, self = "Arc"))
+        for (line in PartyNote.lines(run())) {
+            assertFalse(OtherMods.onLine(line, names, 30, own = true, self = "Arc"))
+            assertEquals(null, ScoreTime.parse(line))
+        }
         assertTrue(OtherMods.counts().isEmpty())
     }
 
