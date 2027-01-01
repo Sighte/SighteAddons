@@ -1,7 +1,10 @@
 package sighteaddons
 
+import net.minecraft.ChatFormatting
+import net.minecraft.network.chat.Component
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -16,33 +19,54 @@ class PartyNoteTest {
     )
 
     @Test
-    fun `says the whole run in short lines`() {
+    fun `says the whole run in one message`() {
         val run = run()
-        assertEquals(listOf("M7 clear 2:23 - Map: ${run.mapScore!!.grade.label} 3.0", "#1 Arc 2.0  #2 Ber 1.0", "Blood: Mag 46.2s (S)"), PartyNote.lines(run))
-        assertTrue(PartyNote.lines(run(seconds = null)).first().startsWith("M7 6:40 - Map: "))
-        assertFalse(PartyNote.lines(run(blood = null)).any { "Blood" in it })
-        assertEquals(4, PartyNote.lines(run(names = listOf("Mag", "A", "B", "C", "D"))).size)
+        assertEquals("M7 clear 2:23 [Map: ${run.mapScore!!.grade.label} 3.0] #1 Arc 2.0 #2 Ber 1.0 [Blood: Mag 46.2s S]", PartyNote.text(run))
+        assertTrue(PartyNote.text(run(seconds = null)).startsWith("M7 6:40 [Map: "))
+        assertFalse("Blood" in PartyNote.text(run(blood = null)))
     }
 
     @Test
     fun `tells nobody to kick anybody`() {
-        assertEquals("Blood: Mag 61.3s", PartyNote.lines(run(blood = 61.3)).last())
+        assertTrue(PartyNote.text(run(blood = 61.3)).endsWith("[Blood: Mag 61.3s]"))
     }
 
     @Test
-    fun `no line is long, with the longest names either`() {
-        for (line in PartyNote.lines(run(names = List(5) { "ABCDEFGHIJKLMNO$it" }, worth = 38.0, seconds = 1439))) assertTrue(line.length <= 50, line)
+    fun `the longest names fit`() {
+        val text = PartyNote.text(run(names = List(5) { "ABCDEFGHIJKLMNO$it" }, worth = 38.0, seconds = 1439))
+        assertTrue(text.length < 250 && text.endsWith("46.2s S]"), text)
     }
 
     @Test
     fun `is not taken for another mod's words when it comes back`() {
-        val names = setOf("Mag", "Arc", "Ber")
         OtherMods.begin()
-        for (line in PartyNote.lines(run())) {
-            assertFalse(OtherMods.onLine(line, names, 30, own = true, self = "Arc"))
-            assertEquals(null, ScoreTime.parse(line))
-        }
+        assertFalse(OtherMods.onLine(PartyNote.text(run()), setOf("Mag", "Arc", "Ber"), 30, own = true, self = "Arc"))
         assertTrue(OtherMods.counts().isEmpty())
+        assertEquals(null, ScoreTime.parse(PartyNote.text(run())))
+    }
+
+    private val sender = Component.literal("Party > ").withStyle(ChatFormatting.BLUE).append(Component.literal("[MVP+] Arc").withStyle(ChatFormatting.AQUA))
+
+    private fun said(text: String): Component = sender.copy().append(Component.literal(": $text").withStyle(ChatFormatting.WHITE))
+
+    @Test
+    fun `comes back in colours and lines`() {
+        for (run in listOf(run(), run(blood = null), run(blood = 61.3), run(seconds = null), run(names = listOf("Mag", "A", "B", "C", "D")))) {
+            val text = PartyNote.text(run)
+            val shown = PartyNote.arrived(said(text)) { 0x123456 }
+            fun words(line: String) = line.replace("[", "").replace("]", "").replace("Blood:", "Blood").split(Regex("""\s+"""))
+            assertEquals(words("Party > MVP+ Arc: $text"), words(shown.string))
+            assertEquals(1 + (run.clearers.size + 1) / 2 + (if (run.bloodSeconds == null) 0 else 1), shown.string.lines().size)
+            val styles = shown.toFlatList()
+            assertEquals(sender.style.color, styles.first().style.color)
+            assertEquals(run.players.size - (if (run.bloodSeconds == null) 1 else 0), styles.count { it.style.color?.value == 0x123456 })
+        }
+    }
+
+    @Test
+    fun `leaves everything else in chat alone`() {
+        val text = PartyNote.text(run())
+        for (other in listOf(said("M7 clear 2:23"), said("gg"), said("$text lol"), Component.literal("Guild > Arc: $text"), Component.literal(text))) assertSame(other, PartyNote.arrived(other) { 0 })
     }
 
     @Test
