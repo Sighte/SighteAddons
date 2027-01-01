@@ -29,6 +29,12 @@ picks it:
 The headline also says how hard the map was, like `Map: Super Hard 17.7` (see [below](#the-map-score)). A chat too
 narrow for it leaves it out.
 
+**Tell the party**, off by default, sends the run to party chat as one line, for those without the mod:
+
+`[SA] M7 clear 2:23 | Map: Super Hard 17.1 | Sighte 7.9, Mirabelle 4.5, Kestrel 3.0 | Blood: Zephyr_Q 46.2s S`
+
+It is sent once per run, also if several of you have it on, and not if you were alone, left early or joined late.
+
 `Show the last run in chat` in the settings prints the last run again in the design you picked.
 
 `/sa` opens the **map of the run**: the dungeon as it was, with everybody's route in the colour of their
@@ -169,7 +175,8 @@ The two at the ends are rare, about one map in ten together.
 
 ## What leaves your machine
 
-Nothing. This mod asks no API and uploads no run, route, score or log. On the first launch BlackSkija
+Nothing, unless you switch on **Tell the party**: that line goes to your party chat on Hypixel. This mod asks no API
+and uploads no run, route, score or log. On the first launch BlackSkija
 downloads its native renderer.
 
 **The debug file** is off by default. Switched on, each run is written to

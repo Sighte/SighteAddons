@@ -43,6 +43,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
     private val settings = listOf(
         Setting("Run summary", "Print everybody's score in chat when a run ends", { Config.summary }, { Config.summary = it }),
         Setting("Secrets from other mods", "Take the counts that ADM, NoammAddons, Odin and others print after a run. Without them it is an estimate, marked ~", { Config.otherMods }, { Config.otherMods = it }),
+        Setting("Tell the party", "Send one line to party chat after a run: clear time, map score and everybody's score", { Config.partyNote }, { Config.partyNote = it }),
         Setting("Reduce motion", "Show changes at once instead of moving them", { Config.reduceMotion }, {
             Config.reduceMotion = it
             Motion.reduceMotion = it

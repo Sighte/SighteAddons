@@ -26,6 +26,9 @@ object Config {
     /** Read per-player secret counts that other installed mods print into the chat. */
     var otherMods = true
 
+    /** Send one line about the run to party chat when it ends. */
+    var partyNote = false
+
     /** Write one log file per run, for sharing by hand. Never uploaded. */
     var debugFile = false
 
@@ -47,6 +50,7 @@ object Config {
             summary = bool("summary", summary)
             chatStyle = ChatStyle.of(obj["chatStyle"]?.takeIf { it.isJsonPrimitive }?.asString)
             otherMods = bool("otherMods", otherMods)
+            partyNote = bool("partyNote", partyNote)
             debugFile = bool("debugFile", debugFile)
             replaySpeed = obj["replaySpeed"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt?.takeIf { it in REPLAY_SPEEDS } ?: replaySpeed
             reduceMotion = bool("reduceMotion", reduceMotion)
@@ -60,6 +64,7 @@ object Config {
         obj.addProperty("summary", summary)
         obj.addProperty("chatStyle", chatStyle.name)
         obj.addProperty("otherMods", otherMods)
+        obj.addProperty("partyNote", partyNote)
         obj.addProperty("debugFile", debugFile)
         obj.addProperty("replaySpeed", replaySpeed)
         obj.addProperty("reduceMotion", reduceMotion)

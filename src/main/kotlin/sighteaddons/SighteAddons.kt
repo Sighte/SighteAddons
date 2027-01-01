@@ -15,8 +15,8 @@ import sighteaddons.ui.SighteScreen
 
 /**
  * Wiring. Read-only towards the game: the item map, the tab list, the sidebar, blocks and chat go in;
- * client-side chat lines and one screen come out. No packet is sent, nothing is automated, and nothing
- * at all runs per frame unless the screen is open.
+ * client-side chat lines and one screen come out. Nothing is sent, except for the one line to the party that
+ * [PartyNote] has a switch for, and nothing at all runs per frame unless the screen is open.
  *
  * What runs when, inside a dungeon:
  * - every tick: the clock, and at most one room looked up by its blocks;
@@ -60,6 +60,7 @@ class SighteAddons : ClientModInitializer {
         // A disconnect may drop what was queued for it, this mod's own clean-up included.
         if (DungeonSession.floor != null && client.connection == null) return leave()
         RunSummary.tick()
+        PartyNote.tick(client)
         if (DungeonSession.floor == null) {
             if (ticks % 20 != 0 || !DungeonSession.findFloor(client)) return
         }
@@ -105,6 +106,7 @@ class SighteAddons : ClientModInitializer {
 
     private fun onChat(text: String) {
         RunSummary.onOtherMod(text)
+        PartyNote.hear(text)
         if (DungeonSession.floor == null) return
         hear(text, ScoreTime.Source.PARTY)
         fun name(player: String) = if (player == ChatEvents.SELF) PartyTracker.self.orEmpty() else player

@@ -42,6 +42,7 @@ object RunSummary {
         waited = 0
         left = false
         OtherMods.begin()
+        PartyNote.begin()
     }
 
     fun tick() {
@@ -133,6 +134,7 @@ object RunSummary {
     private fun keep(result: RunRecord) {
         val before = if (result.solo) RunStore.best(result.floor) else null
         RunStore.add(result)
+        PartyNote.queue(result)
         if (!Config.summary) return
         print(result)
         if (result.solo) say(solo(result, before))
