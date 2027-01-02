@@ -227,7 +227,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         if (enabled) hit(x - 3f, y - 5f, size + 6f, size + 10f, action)
     }
 
-    /** The score, the disc that is this player on the map, and a bar as long as the points: rooms, secrets, crypts. */
+    /** The score, the disc that is this player on the map, and a bar as long as the points: rooms, secrets, and crypts, Mimic and Prince. */
     private fun clearer(run: RunRecord, row: ClearScore.Row, colour: Int, x: Float, y: Float, w: Float) {
         backing(row, x, y, w, ROW - 2f)
         Look.textRight(RunSummary.score(row.score), x + SCORE, y, ROW - 2f, 23f, family = Type.CONDENSED)
@@ -244,7 +244,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
         var from = x + SCORE + 10f
         Sk.fill(from, y + 23.5f, space, 5f, Look.alpha(Look.LINE, 0.6f), 1.5f)
         val parts = listOf(
-            row.rooms.sumOf { it.points } to 1f, (row.secrets ?: 0.0) * ClearScore.SECRET to 0.6f, row.crypts * ClearScore.SECRET to 0.35f,
+            row.rooms.sumOf { it.points } to 1f, (row.secrets ?: 0.0) * ClearScore.SECRET to 0.6f, row.bonus to 0.35f,
         )
         for ((points, strength) in parts) {
             val length = points.toFloat() * full * grow
@@ -397,6 +397,7 @@ internal class SighteScreen(private var tab: Tab = Tab.RUN) : SkScreen(Component
             val sure = if (row.secrets == null) "Secrets, no mod printed a count" else if (row.secretsExact) "Secrets" else if (row.secretsGuessed) "Secrets, estimated" else "Secrets, what the others left"
             lines.add(Line(sure, "", RunSummary.count(row), row.secrets?.let { points(it * ClearScore.SECRET) } ?: NOTHING))
             if (row.crypts > 0.0) lines.add(Line("Crypts", "", "%.1f".format(Locale.ROOT, row.crypts), points(row.crypts * ClearScore.SECRET)))
+            for ((kill, share) in row.kills) lines.add(Line(kill.label, "", if (share < 0.995) "${Math.round(share * 100)}%" else "", points(kill.worth * share)))
         }
         val visited = run.rooms.filter { (it.score.allTicks[row.name] ?: 0) >= ClearScore.MIN_TICKS || run.points(it, row.name) != null }
         fun earned(room: RunRecord.Room) = run.points(room, row.name) ?: 0.0

@@ -185,6 +185,7 @@ object RunSummary {
             seenDoors = if (entrance == null || physical == null) null else DoorTracker.doors(entrance, size, physical, bloodAt),
             unopened = if (entrance == null || physical == null) emptyList() else DoorTracker.unopened(entrance, size, physical),
             reached = ScoreTime.reached,
+            kills = BonusKills.shares(),
         )
         if (!counted) return run
         val counts = OtherMods.counts()
@@ -360,6 +361,10 @@ object RunSummary {
         out.append(plain("\n%.2f  ".format(Locale.ROOT, (row.secrets ?: 0.0) * ClearScore.SECRET), 0xFFFFFF)).append(plain(secrets(row), 0xD1D1D6))
         if (row.secrets == null) out.append(plain("  no mod printed a count", GREY)) else if (!row.secretsExact) out.append(plain(if (row.secretsGuessed) "  estimated" else "  what the others left", GREY))
         if (row.crypts > 0.0) out.append(plain("\n%.2f  ".format(Locale.ROOT, row.crypts * ClearScore.SECRET), 0xFFFFFF)).append(plain("crypts", 0xD1D1D6))
+        for ((kill, share) in row.kills) {
+            out.append(plain("\n%.2f  ".format(Locale.ROOT, kill.worth * share), 0xFFFFFF)).append(plain(kill.label, 0xD1D1D6))
+            if (share < 0.995) out.append(plain("  %d%%".format(Locale.ROOT, Math.round(share * 100)), GREY))
+        }
         row.bloodSeconds?.let { out.append(plain("\n%.2f  ".format(Locale.ROOT, BloodCamp.points(it)), 0xFFFFFF)).append(plain("%.1fs blood camp".format(Locale.ROOT, it), 0xD1D1D6)) }
         return out.append(deaths(row))
     }

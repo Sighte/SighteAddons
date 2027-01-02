@@ -6,6 +6,7 @@
 		"ChatComponentMixin",
 		"ConnectionMixin",
 		"HudMixin",
+		"LivingEntityMixin",
 		"LocalPlayerMixin",
 		"PlayerTabOverlayAccessor"
 	],

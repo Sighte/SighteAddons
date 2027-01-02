@@ -110,6 +110,7 @@ class SighteAddons : ClientModInitializer {
         if (DungeonSession.floor == null) return
         hear(text, ScoreTime.Source.PARTY)
         fun name(player: String) = if (player == ChatEvents.SELF) PartyTracker.self.orEmpty() else player
+        if (!ended) BonusKills.onChat(text, PartyTracker.self, PartyTracker.members().mapTo(HashSet()) { it.name }, DungeonSession.runTicks)
         if (ChatEvents.isWatcher(text)) BloodCamp.said(text.trim(), ServerTicks.count)
         when (val event = ChatEvents.parse(text)) {
             null -> Unit
@@ -141,6 +142,7 @@ class SighteAddons : ClientModInitializer {
         RoomTracker.reset()
         BloodCamp.reset()
         ScoreTime.reset()
+        BonusKills.reset()
         RunSummary.left()
     }
 
@@ -183,6 +185,16 @@ class SighteAddons : ClientModInitializer {
             RunSummary.onOtherMod(text, local = true)
             hear(text, ScoreTime.Source.CHAT)
         }
+
+        /** From `LivingEntityMixin`. Only these two floors have a Mimic, and it is never outside the rooms. */
+        @JvmStatic
+        fun onBabyZombieDeath(x: Double, z: Double) {
+            if (!DungeonSession.calibrated || DungeonSession.floor?.takeLast(1) !in MIMIC_FLOORS) return
+            val near = RoomTracker.inRoom(DungeonGrid.physicalRoomPos(x, z), PartyTracker.members().filter { it.alive })
+            BonusKills.onMimicSeen(near.map { it.name }, DungeonSession.runTicks)
+        }
+
+        private val MIMIC_FLOORS = setOf("6", "7")
 
         /** Any title, from `HudMixin`. */
         @JvmStatic

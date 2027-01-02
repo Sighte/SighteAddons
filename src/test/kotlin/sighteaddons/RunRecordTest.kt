@@ -11,7 +11,7 @@ import java.nio.file.Path
 class RunRecordTest {
     private fun track(vararg points: Triple<Int, Double, Double>) = Track().also { t -> points.forEach { (at, x, z) -> t.add(at, x, z) } }
 
-    private fun run(startedAt: Long = 1_760_000_000_000) = RunRecord(
+    private fun run(startedAt: Long = 1_760_000_000_000, kills: Map<BonusKill, Map<String, Double>> = emptyMap()) = RunRecord(
         startedAt = startedAt, floor = "M7", finished = true, late = false, ticks = 5000, self = "Arc",
         players = listOf(ClearScore.Player("Mag", "Mage", 1), ClearScore.Player("Arc", "Archer")),
         rooms = listOf(
@@ -21,7 +21,7 @@ class RunRecordTest {
         ),
         bloodSeconds = 50.0, bloodOpenAt = 260, bloodDoneAt = 1260, floorSecrets = 8, knownSecrets = mapOf("Arc" to 8),
         tracks = mapOf("Arc" to track(Triple(0, -185.0, -185.0), Triple(4, -181.0, -185.0))),
-        deaths = listOf(PartyTracker.Death(249, "Mag")),
+        deaths = listOf(PartyTracker.Death(249, "Mag")), kills = kills,
     )
 
     @Test
@@ -49,6 +49,15 @@ class RunRecordTest {
         val json = run().toJson()
         json.getAsJsonArray("rooms").forEach { it.asJsonObject.remove("secretsAt") }
         assertTrue(RunRecord.fromJson(json).rooms[0].secretsAt.isEmpty())
+    }
+
+    @Test
+    fun `remembers who killed the Mimic`() {
+        val run = run(kills = mapOf(BonusKill.MIMIC to mapOf("Arc" to 1.0)))
+        val read = RunStore.decode(RunStore.encode(run))
+        assertEquals(run.kills, read.kills)
+        assertEquals(run().best + 0.5, read.best, 1e-9)
+        assertEquals(run.best, run.withSecrets(run.knownSecrets).best, 1e-9)
     }
 
     @Test

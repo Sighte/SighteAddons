@@ -43,6 +43,8 @@ class RunRecord(
     val unopened: List<Pos> = emptyList(),
     /** When 300 score was reached. Null if it never was, or if no mod said so. */
     val reached: ScoreTime.Reached? = null,
+    /** Who killed the Mimic and the Prince, and their parts of it. */
+    val kills: Map<BonusKill, Map<String, Double>> = emptyMap(),
 ) {
     class Room(
         val kind: String,
@@ -64,7 +66,7 @@ class RunRecord(
 
     val doors by lazy { seenDoors ?: Door.walked(rooms, tracks.values) }
 
-    internal fun asScored() = ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late)
+    internal fun asScored() = ClearScore.Run(players, rooms.map { it.score }, bloodSeconds, floorSecrets, knownSecrets, late, kills)
 
     val rows by lazy { ClearScore.rows(asScored()) }
     val clearers get() = rows.filterNot { it.campOnly }
@@ -100,7 +102,7 @@ class RunRecord(
 
     /** The same run, with better secret counts. */
     fun withSecrets(known: Map<String, Int>) = RunRecord(
-        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths, seenDoors, unopened, reached,
+        startedAt, floor, finished, late, ticks, self, players, rooms, bloodSeconds, bloodOpenAt, bloodDoneAt, floorSecrets, known, tracks, deaths, seenDoors, unopened, reached, kills,
     )
 
     fun toJson(): JsonObject {
@@ -122,6 +124,7 @@ class RunRecord(
                 addProperty("seconds", it.seconds)
             })
         }
+        if (kills.isNotEmpty()) out.add("kills", JsonObject().also { all -> kills.forEach { (kill, by) -> all.add(kill.name, counts(by)) } })
         out.add("knownSecrets", counts(knownSecrets))
         out.add("players", array(players) { player ->
             JsonObject().apply {
@@ -230,6 +233,10 @@ class RunRecord(
                 unopened = json.optional("unopened")?.asJsonArray?.let { cells -> List(cells.size() / 2) { Pos(cells[it * 2].asInt, cells[it * 2 + 1].asInt) } }.orEmpty(),
                 // Runs from before 2.2.0 do not know.
                 reached = json.optional("reached")?.asJsonObject?.let { ScoreTime.Reached(it["at"].asInt, it.optional("seconds")?.asInt) },
+                // Nor those from before 2.3.0.
+                kills = json.optional("kills")?.asJsonObject?.entrySet()?.mapNotNull { (name, by) ->
+                    BonusKill.entries.firstOrNull { it.name == name }?.let { kill -> kill to by.asJsonObject.entrySet().associate { it.key to it.value.asDouble } }
+                }?.toMap().orEmpty(),
             )
         }
     }

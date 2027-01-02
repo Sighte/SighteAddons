@@ -324,6 +324,12 @@ object RoomTracker {
         list.add(room)
     }
 
+    /** Everybody in the room [cell] belongs to. */
+    fun inRoom(cell: Pos, members: Collection<Member>): List<Member> {
+        val room = byCell[cell] ?: return emptyList()
+        return members.filter { byCell[it.cell] === room }
+    }
+
     // --- secrets and crypts ----------------------------------------------------------------------
 
     /** `3/7 Secrets` in the action bar: the room the local player stands in. */

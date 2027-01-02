@@ -7,7 +7,8 @@ package sighteaddons
  * - each cleared room's worth ([RoomWeights]), split by the time each spent in it before it was cleared;
  *   a puzzle's goes to whoever solved it, also if they had left before it was marked as done,
  * - [SECRET] per secret: the count another mod has for them, or an estimate where there is none,
- * - [SECRET] for each of the run's first five crypts, by who was in the room.
+ * - [SECRET] for each of the run's first five crypts, by who was in the room,
+ * - [BonusKill.worth] for the Mimic and the Prince.
  *
  * **The Mage** gets the blood camp and nothing else ([BloodCamp.points]), and takes nothing from the others
  * either: a room or a crypt on the way to blood is shared among the clearers who were there. Their secrets are
@@ -68,6 +69,8 @@ object ClearScore {
         val knownSecrets: Map<String, Int>,
         /** Joined late: a camp may have been over before anybody looked. */
         val late: Boolean = false,
+        /** Who killed the Mimic and the Prince, and their parts of it. */
+        val kills: Map<BonusKill, Map<String, Double>> = emptyMap(),
     )
 
     class RoomShare(val label: String, val share: Double, val points: Double)
@@ -90,7 +93,12 @@ object ClearScore {
         /** Set for the camper only. */
         val bloodSeconds: Double?,
         val crypts: Double = 0.0,
-    )
+        /** This player's part of each bonus kill. */
+        val kills: Map<BonusKill, Double> = emptyMap(),
+    ) {
+        /** Crypts, Mimic and Prince. */
+        val bonus get() = crypts * SECRET + kills.entries.sumOf { (kill, share) -> kill.worth * share }
+    }
 
     /** The clearers, best first, and after them whoever only camped. */
     fun rows(run: Run): List<Row> {
@@ -109,11 +117,13 @@ object ClearScore {
                 rooms.getOrPut(name) { ArrayList() }.add(RoomShare(room.label, share, share * room.worth))
             }
         }
+        val kills = run.kills.mapValues { paid(it.value, aside) }
         return run.players.map { player ->
             val own = rooms[player.name].orEmpty().sortedByDescending { it.points }
             val found = secrets[player.name]
             val broken = crypts[player.name] ?: 0.0
-            val clear = own.sumOf { it.points } + ((found ?: 0.0) + broken) * SECRET
+            val killed = kills.mapNotNull { (kill, by) -> by[player.name]?.let { kill to it } }.toMap()
+            val clear = own.sumOf { it.points } + ((found ?: 0.0) + broken) * SECRET + killed.entries.sumOf { (kill, share) -> kill.worth * share }
             val camping = player.name == camper?.name
             val campOnly = player.name == aside
             val blood = if (camping) run.bloodSeconds?.let(BloodCamp::points) else null
@@ -134,6 +144,7 @@ object ClearScore {
                 campOnly = campOnly,
                 bloodSeconds = if (camping) run.bloodSeconds else null,
                 crypts = broken,
+                kills = killed,
             )
         }.sortedWith(compareBy<Row> { it.campOnly }.thenByDescending { it.score ?: -1.0 }.thenBy { it.name })
     }

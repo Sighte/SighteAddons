@@ -76,9 +76,13 @@ have a [list of their own](#solo-clears).
   nothing. Chat names the solver of Quiz, Tic Tac Toe and Three Weirdos; for the others it is whoever
   stayed longest, with those who were there at the same time;
 - 0.25 per secret, as another mod counted them or else estimated;
-- 0.25 for each of the run's first five crypts, by who stood there when it broke.
+- 0.25 for each of the run's first five crypts, by who stood there when it broke;
+- 0.5 for the Mimic and 0.25 for the Prince, once per run each. Those are worth two and one score on Hypixel, and a
+  crypt is worth one. The Prince goes to whoever Hypixel tells about it, and the Mimic is shared by whoever stood
+  in its room. If your client did not see it, it is whoever says "Mimic killed" in party chat, as Odin and
+  NoammAddons do for you.
 
-The Mage on the way to blood is left out of rooms and crypts, so nobody loses points by clearing next to them.
+The Mage on the way to blood is left out of all that, so nobody loses points by clearing next to them.
 
 A room is worth how long it takes: `0.75 · √(its time / the median time)`, from the average clears of 2,105
 runs (`roomtimes.json`, September 2026). Four times the time is twice the worth. The times come with the mod,
