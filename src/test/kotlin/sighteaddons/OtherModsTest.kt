@@ -77,6 +77,21 @@ class OtherModsTest {
         assertEquals(mapOf("A" to 5, "B" to 4), OtherMods.settled(mapOf("A" to 5, "B" to 4), 30))
     }
 
+    /**
+     * A logged run started right after one that was given up with 17 secrets: NoammAddons counted those in,
+     * and its five counts came to 60 in a dungeon where the party had found 43.
+     */
+    @Test
+    fun `counts with the run before in them are not believed`() {
+        val counts = mapOf("Tank" to 20, "Bers" to 9, "Heal" to 15, "Arch" to 2, "Mage" to 14)
+        val guess = mapOf("Tank" to 13.43, "Bers" to 8.73, "Heal" to 12.14, "Arch" to 3.03, "Mage" to 5.67)
+        assertEquals(mapOf("Bers" to 9, "Arch" to 2), OtherMods.settled(counts, 43, guess))
+        // Two over may just be the tab list trailing.
+        assertEquals(counts, OtherMods.settled(counts, 58, guess))
+        // Only as many fall as it takes, and the one furthest off goes first.
+        assertEquals(mapOf("B" to 12), OtherMods.settled(mapOf("A" to 20, "B" to 12), 25, mapOf("A" to 14.0, "B" to 11.0)))
+    }
+
     /** From ADM's own source, `ClearBreakdown.kt`: both of its modes, and Hypixel not answering. */
     @Test
     fun `reads what ADM prints`() {

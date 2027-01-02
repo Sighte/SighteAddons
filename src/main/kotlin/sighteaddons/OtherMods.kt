@@ -174,14 +174,32 @@ internal object OtherMods {
      * - if there is a count for [everybody] and a good part of the total is missing, it is the zero's;
      * - if somebody has no count, what is missing may just as well be theirs, and if the counts add up to more
      *   than the total, any of them can be wrong. Then a zero falls only if by the [guess] that player found many.
+     *
+     * Counts that add up to more than the total have secrets of the run before in them, which Hypixel had not
+     * counted yet when this one started. Those furthest above the [guess] are dropped until the rest fits.
      */
     fun settled(counts: Map<String, Int>, total: Int?, guess: Map<String, Double> = emptyMap(), everybody: Boolean = true): Map<String, Int> {
         val sum = counts.values.sum()
         return when {
             total == null || (everybody && sum < total - LATE) -> counts.filterValues { it > 0 }
-            sum < total - LATE || sum > total + LATE -> counts.filter { (name, count) -> count > 0 || (guess[name] ?: 0.0) < DOUBT }
-            else -> counts.toMap()
+            sum in total - LATE..total + LATE -> counts.toMap()
+            else -> {
+                val believed = counts.filter { (name, count) -> count > 0 || (guess[name] ?: 0.0) < DOUBT }
+                if (sum < total) believed else fitting(believed, total, guess)
+            }
         }
+    }
+
+    private fun fitting(counts: Map<String, Int>, total: Int, guess: Map<String, Double>): Map<String, Int> {
+        val kept = counts.toMutableMap()
+        var sum = counts.values.sum() + guess.filterKeys { it !in counts }.values.sum()
+        for ((name, count) in counts.entries.sortedByDescending { (name, count) -> count - (guess[name] ?: count.toDouble()) }) {
+            val over = count - (guess[name] ?: break)
+            if (sum <= total + LATE || over <= 0.0) break
+            kept.remove(name)
+            sum -= over
+        }
+        return kept
     }
 
     /**

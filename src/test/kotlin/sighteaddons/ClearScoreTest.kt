@@ -181,15 +181,19 @@ class ClearScoreTest {
         assertTrue(rows["P1"]!!.secrets!! in 12.0..15.0 && rows["P1"]!!.secretsGuessed)
     }
 
-    /** ADM's counts came to 47 of 43, with a zero for somebody who was alone with a room's five secrets. */
+    /**
+     * ADM's counts came to 47 of 43, with a zero for somebody who was alone with a room's five secrets. The
+     * party had given up a run with 36 secrets just before, so some of those were in the other counts.
+     */
     @Test
-    fun `a zero that cannot be is estimated, and the other counts stand`() {
+    fun `counts that are too many together are brought down to what the party found`() {
         val adm = mapOf("P1" to 17, "P2" to 13, "P3" to 0, "P4" to 4, "P5" to 13)
         val known = OtherMods.settled(adm, 43, ClearScore.guess(logged(43, zeroWrong)))
-        assertEquals(adm - "P3", known)
+        assertEquals(mapOf("P2" to 13), known)
         val rows = ClearScore.rows(logged(43, zeroWrong, known)).associateBy { it.name }
-        assertEquals(17.0, rows["P1"]!!.secrets)
+        assertEquals(43.0, rows.values.sumOf { it.secrets!! }, 1e-9)
         assertTrue(rows["P3"]!!.secrets!! in 8.0..12.0 && rows["P3"]!!.secretsGuessed)
+        assertTrue(rows["P5"]!!.secrets!! in 5.0..8.0 && rows["P5"]!!.secretsGuessed)
         // Where the total fits, a zero is a zero.
         assertEquals(mapOf("P1" to 43, "P3" to 0), OtherMods.settled(mapOf("P1" to 43, "P3" to 0), 43, mapOf("P3" to 9.0)))
     }

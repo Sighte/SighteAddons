@@ -132,6 +132,9 @@ per player. The same goes for a zero that cannot be: Hypixel's answers sometimes
 counts do not fit the party's total. While another player has no count, a zero stands unless the estimate has
 six or more for that player: what is missing is most likely the other's.
 
+Right after a run that was given up, the counts may have its secrets in them and come to more than the party
+found. Those furthest above the estimate are then replaced by it, so that the party's total is right again.
+
 ## The clear time
 
 The clear is done at **300 score**, because from then on you may enter the boss. Waiting at the portal does not
